@@ -1,0 +1,16 @@
+* {box-sizing:border-box}
+body {margin:0;background:#f7f6f2;color:#232722;font:16px system-ui,sans-serif}
+main {max-width:580px;margin:24px auto;padding:16px}
+header {display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}
+.brand {font-weight:800;font-size:22px;color:#23543c}
+.panel {background:#fff;border:1px solid #dedfd7;border-radius:16px;padding:28px}
+h1 {font-size:26px;margin:0 0 24px}
+form,label {display:flex;flex-direction:column;gap:8px}
+form {gap:16px}
+label {font-size:14px;font-weight:600}
+input,select,button {font:inherit;padding:12px;border-radius:8px;border:1px solid #cdd1c8;background:white;color:#232722;width:100%}
+button {background:#23543c;color:white;font-weight:600;cursor:pointer;border:none}
+button:disabled {opacity:.6;cursor:wait}
+.secondary {background:transparent;color:#23543c;width:auto;margin-top:12px;padding:8px 0}
+.error {color:#aa2525}
+.success {color:#23543c}
