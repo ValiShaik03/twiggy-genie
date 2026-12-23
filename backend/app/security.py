@@ -50,7 +50,7 @@ def get_current_user(credentials=Depends(bearer), conn=Depends(get_db)):
         raise unauthorized()
     user_id = decode_token(credentials.credentials)
     user = conn.execute(
-        """SELECT id, email, city, address, diet, allergens, budget
+        """SELECT id, email, city, address, diet, allergens, budget, delivery_lat, delivery_lng
            FROM twiggy.users WHERE id = %s""",
         (user_id,),
     ).fetchone()

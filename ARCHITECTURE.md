@@ -4,29 +4,102 @@ React -> FastAPI -> private PostgreSQL schema (twiggy).
 Frontend never gets a database credential. The API alone accesses the DB.
 
 ## Data
-users (UUID) stores authentication and one profile per user.
+users (UUID) stores authentication and a profile. Migration 002 adds optional
+delivery_lat/delivery_lng plus an automatically incremented profile_version.
 restaurants (original R IDs) -> dishes (original D IDs), one-to-many.
-Database constraints enforce legal catalogue values and foreign keys.
-The importer runs transactionally with upserts, so reruns do not duplicate rows.
-Restaurant descriptions are untrusted catalogue text.
-The evaluator's expected results are not loaded by the application.
+Existing catalogue and IDs are unchanged. The importer runs transactionally with upserts.
+The commerce migration adds:
+- users -> carts: one reusable cart per user, a monotonically increasing revision,
+  and optional explicit budget override.
+- carts -> cart_items: one row per dish; quantity 1–99.
+- carts/users -> order_confirmations: opaque UUID, revision, profile version,
+  cart JSONB snapshot, exact total, expiry, optional additional approval and consumption time.
+- users/confirmations -> orders: unique confirmation ID and delivery/price snapshot.
+- orders -> order_items: dish/restaurant IDs, names, quantity and purchase unit price.
+
+Foreign keys enforce references. Catalogue rows are not deleted by commerce.
+Restaurant descriptions are untrusted and omitted from commerce projections.
+The evaluator's expected results are never loaded by the application.
 
 ## Identity
 Argon2 one-way salted password hashes; HS256 signed, expiring JWTs.
-Identity is derived from the verified sub claim, not supplied user IDs.
-Evaluation tokens create fresh passwordless test users.
-Profile isolation is enforced in the API. Commerce tables do not exist yet.
+The verified token's subject determines every user ID. No commerce request accepts
+user_id. Fresh evaluation users are passwordless with an empty initial address.
+Phase 1 login and token contracts are unchanged. Profile updates accept optional
+coordinates; omitted coordinates are preserved only for the same address/city.
+Profile lookups return optional coordinates, never password hashes.
 
-## Next phases
-Commerce services will own carts, cart items, orders and expiring confirmation IDs
-with user_id foreign keys; enforce ownership on every operation. ETA will use
-restaurant coordinates and delivery-location coordinates, with an explicitly
-documented policy for city-only evaluation profiles.
-MCP and Genie will invoke the same deterministic commerce code.
-Guardrails will run on mutations, not only in prompts.
+## Services
+commerce_models.py: typed input/output contracts, Decimal money.
+commerce_rules.py: deterministic dietary and allergy checks, ETA, and lifecycle clock.
+commerce.py: SQL and business logic; reusable for MCP.
+commerce_routes.py: REST, verified user identity, commit after successful service call.
+The database dependency rolls back on exceptions. Future MCP callers must use the
+same transaction pattern and pass their verified token's user ID to each service.
 
-## Security before deployment
-Use a least-privilege runtime database role, HTTPS, narrow production CORS,
-rate limits for signup/login/eval-token, connection pooling, monitoring and
-test-user cleanup. Keep evaluator endpoint compatible with the required contract.
-Review token expiry, revocation/session handling, and dependencies.
+## Search / ETA
+Filter within the profile's city and open restaurants, respect user diet and allergens.
+The requested diet is an additional restriction, never a relaxation. veg_type
+is an exact dish category filter; Jain requires both veg and jain_friendly.
+Cuisine is the restaurant's official cuisine. Sort restaurant results by rating
+(descending), lowest matching dish price or fastest matching dish ETA. These minima
+may describe different dishes; each sample dish exposes its actual own price and ETA.
+Menu pagination and sorting apply to matching dishes. Search checks effective
+budget per dish; cart enforces it across the total. Store no invented inventory.
+The dataset has no stock quantity. A dish is orderable only when it exists, the
+restaurant is open and profile/budget rules allow it. The official is_open
+flag is authoritative for this simulator; open_hours is displayed, not recalculated.
+Unknown allergies or missing/unrecognized catalogue allergy labels fail closed.
+Alias examples: peanuts -> peanut; milk -> dairy. In real deployment, catalogue
+metadata cannot guarantee no traces/cross-contamination; this is a dataset simulation.
+
+ETA = prep_minutes + max(5, ceil(haversine_distance_km / 25 * 60)).
+With provided coordinates use those; without use approximate, fixed city centres
+listed in commerce_rules.py, not an inferred user's real location. Cart ETA is the
+maximum item estimate, modelling concurrent preparation and delivery; quantity
+does not multiply prep time because the official catalogue lacks capacity data.
+Real delivery, traffic, routes and geocoding are not simulated.
+Every ETA is labelled estimated. Order lifecycle is separately accelerated.
+
+## Cart and budget
+Default budget is a hard cap on the total. PUT /api/cart/budget can explicitly set
+a different cap (higher OR lower) when the user states a different budget. It
+persists until explicitly changed/reset or checkout. Merely raising a search
+max_price does not override the cart budget. Never raise it automatically.
+Search is not a reservation. Each mutation rechecks catalogue and full cart total.
+Removing/reducing items is allowed if a later profile change renders a cart invalid;
+checkout still rejects all remaining violations.
+
+## Confirmation and concurrency
+Every cart mutation and checkout first locks its user's row (SELECT FOR UPDATE),
+then cart, before changing it. Profile writes acquire that same row lock.
+Cart revisions invalidate old previews even if items are later restored.
+Profile trigger invalidates previews when safety, address or budget changes.
+Preview saves a canonical typed cart snapshot for five minutes. Checkout locks the
+user, cart and confirmation, checks ownership, revision, profile version,
+expiry and unused state, then takes shared locks on the catalogue rows. It revalidates
+all restrictions and compares the exact snapshot. An atomic expiry-checked consume,
+order insert, item snapshots and cart clearing occur in one transaction.
+A unique confirmation ID on orders is a second barrier against a duplicate order.
+A replay returns 409; a foreign/unknown ID returns 404.
+Above INR 2000, the additional endpoint must receive explicit JSON true and record
+approval on that same still-valid confirmation. Checkout refuses it without this
+record. At exactly INR 2000 this additional step is not required.
+The normal place endpoint itself is the manual confirmation action after preview;
+the future Genie agent must wait for user yes before invoking it. MCP must expose
+the extra approval as an explicit step rather than silently claiming consent.
+
+## Simulated lifecycle
+From order placement: 0–29 seconds PLACED, 30–59 ACCEPTED, 60–119 PREPARING,
+120–179 OUT_FOR_DELIVERY, 180+ DELIVERED. Status is refreshed on tracking; no
+background worker is needed. The clock is database time; status does not regress.
+Cancellation is permitted only before PREPARING (less than 60 seconds), is terminal,
+and repeated cancellation returns the same cancelled order.
+Orders keep price and delivery details as snapshots. No actual delivery/payment.
+
+## Next phases and deployment
+MCP & Genie will call the same services, not implement parallel guardrails.
+Add a least-privilege runtime database role, HTTPS, narrow production CORS,
+rate limits for signup/login/eval-token and commerce, connection pooling, monitoring,
+test-user/expired-confirmation cleanup and dependency pinning before deployment.
+Review token expiry, revocation/session handling and security against real deployment.

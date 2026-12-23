@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator
+from pydantic import BaseModel, EmailStr, Field, StringConstraints, field_validator, model_validator
 
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 CITIES = ("Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune")
@@ -39,6 +39,14 @@ class Preferences(BaseModel):
 
 class Profile(Preferences):
     address: Address
+    delivery_lat: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    delivery_lng: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def coordinates_pair(self):
+        if (self.delivery_lat is None) != (self.delivery_lng is None):
+            raise ValueError("Supply both delivery_lat and delivery_lng or neither")
+        return self
 
 
 class Signup(Profile):

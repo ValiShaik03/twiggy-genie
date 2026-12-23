@@ -5,15 +5,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from psycopg.errors import UniqueViolation
 
 from .config import origins
+from .commerce_routes import router as commerce_router
 from .database import get_db
 from .schemas import EvalProfile, Login, Profile, Signup, TokenResponse
 from .security import DUMMY_HASH, create_token, get_current_user, hasher, unauthorized
 
-app = FastAPI(title="Twiggy Genie", version="0.1.0")
+app = FastAPI(title="Twiggy Genie", version="0.2.0")
 app.add_middleware(
     CORSMiddleware, allow_origins=origins(),
-    allow_methods=["GET", "POST", "PUT"], allow_headers=["Authorization", "Content-Type"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Authorization", "Content-Type"],
 )
+
+
+app.include_router(commerce_router)
 
 
 @app.get("/api/health")
@@ -27,10 +31,10 @@ def signup(data: Signup, conn=Depends(get_db)):
     try:
         user = conn.execute(
             """INSERT INTO twiggy.users
-               (email, password_hash, city, address, diet, allergens, budget)
-               VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+               (email, password_hash, city, address, diet, allergens, budget, delivery_lat, delivery_lng)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (str(data.email).lower(), hasher.hash(data.password), data.city,
-             data.address, data.diet, data.allergens, data.budget),
+             data.address, data.diet, data.allergens, data.budget, data.delivery_lat, data.delivery_lng),
         ).fetchone()
         conn.commit()
     except UniqueViolation:
@@ -59,12 +63,25 @@ def profile(user=Depends(get_current_user)):
 
 @app.put("/api/profile")
 def update_profile(data: Profile, user=Depends(get_current_user), conn=Depends(get_db)):
+    # Lock the same user row used by commerce transactions. Old clients may
+    # omit coordinates; preserve them only when city/address are unchanged.
+    current = conn.execute(
+        "SELECT city,address,delivery_lat,delivery_lng FROM twiggy.users WHERE id=%s FOR UPDATE",
+        (user["id"],),
+    ).fetchone()
+    if {"delivery_lat", "delivery_lng"} & data.model_fields_set:
+        lat, lng = data.delivery_lat, data.delivery_lng
+    elif current["city"] == data.city and current["address"] == data.address:
+        lat, lng = current["delivery_lat"], current["delivery_lng"]
+    else:
+        lat, lng = None, None
     updated = conn.execute(
         """UPDATE twiggy.users
-           SET city=%s, address=%s, diet=%s, allergens=%s, budget=%s
+           SET city=%s, address=%s, diet=%s, allergens=%s, budget=%s,
+               delivery_lat=%s, delivery_lng=%s
            WHERE id=%s
-           RETURNING id,email,city,address,diet,allergens,budget""",
-        (data.city, data.address, data.diet, data.allergens, data.budget, user["id"]),
+           RETURNING id,email,city,address,diet,allergens,budget,delivery_lat,delivery_lng""",
+        (data.city, data.address, data.diet, data.allergens, data.budget, lat,lng,user["id"]),
     ).fetchone()
     conn.commit()
     return updated
