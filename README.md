@@ -2,7 +2,7 @@
 
 India AI Open Round 2 — simulated food ordering through AI assistants.
 
-## Implemented (Phase 1 + Phase 2)
+## Implemented (Phases 1–3)
 
 - FastAPI, React + Vite, Supabase PostgreSQL, Argon2 and JWT.
 - User registration, login, profile and fresh evaluation users.
@@ -10,7 +10,8 @@ India AI Open Round 2 — simulated food ordering through AI assistants.
 - Authenticated restaurant/menu search, compatible dish filters, sorting and pagination.
 - Estimated ETA, cart editing, budget controls, expiring previews, high-value reconfirmation.
 - Simulated orders, immutable purchase prices, tracking, cancellation and per-user isolation.
-- No real payments or deliveries. No runtime LLM or MCP yet.
+- Authenticated MCP Streamable HTTP adapter with structured tool schemas (Phase 3).
+- No real payments or deliveries. No runtime LLM yet.
 
 ## Setup
 Use PHASE_1_GUIDE.md to set up Windows, dependencies, PostgreSQL and the original catalogue.
@@ -25,7 +26,7 @@ POST /api/eval/token with Content-Type: application/json:
 ```
 Response: {"token":"..."} — creates a fresh isolated user.
 Use Authorization: Bearer TOKEN for protected requests.
-The same validated JWT will authenticate /mcp in a later phase.
+The same validated JWT authenticates every MCP request at /mcp.
 
 ## Commerce API
 All routes below require bearer authentication.
@@ -45,6 +46,22 @@ Swagger: http://localhost:8000/docs. All prices are INR and Decimal response val
 are JSON strings so precision is preserved. Use the order ID to recover the status
 of a successful checkout; retrying the same confirmation never places another order.
 
+## MCP Streamable HTTP (Phase 3)
+
+Endpoint: `http://localhost:8000/mcp` (exact path, no trailing slash).
+Use Authorization: Bearer TOKEN from the evaluation-token endpoint above.
+Official Python SDK `mcp==1.30.0`, stateless HTTP, JSON responses.
+All tools use the same commerce services as REST with typed inputs and structured outputs.
+
+Required: search_restaurants, get_menu, add_to_cart, view_cart, preview_order,
+place_order, track_order, cancel_order.
+
+Additional: set_quantity, remove_item, set_cart_budget, confirm_high_value.
+The client must obtain actual user approval of the preview and separately approve
+orders above INR 2000. No automatic budget increase, preview or confirmation.
+This is preissued JWT authentication, not full OAuth discovery. See PHASE_3_GUIDE.md
+for Inspector setup, host/origin allowlists, token usage, and manual verification.
+
 ## Test instructions
 From backend in PowerShell:
 ```powershell
@@ -53,8 +70,9 @@ $env:RUN_DB_TESTS = "1"
 python -m pytest -q
 Remove-Item Env:RUN_DB_TESTS
 ```
-Expected 8 passed, if all existing and new tests pass. Integration tests create temporary
-users and remove only their records; no catalogue row is changed. The original Phase 1
+Verified: All 10 automated tests passed, including
+8 Phase 1/2 tests and 2 MCP integration tests.
+Integration tests create temporary users and remove only their records; no catalogue row is changed. The original Phase 1
 tests are retained.
 Phase 2 verification results are documented below.
 No official agent evaluation metrics are claimed yet.
@@ -83,5 +101,42 @@ checkout, cancellation and user isolation verified.
 Official AI intent evaluations are pending.
 
 ## Remaining
-MCP Streamable HTTP, LangGraph/Groq agent, chat UI, official evaluation runner
+LangGraph/Groq agent, chat UI, official evaluation runner
 and deployment hardening. See ARCHITECTURE.md for design and remaining limitations.
+
+## Phase 3 Verification Results
+
+Tested on December 24, 2026.
+
+- Python: 3.12.10
+- Platform: Windows
+- Total tests: 10
+- Passed: 10
+- Failed: 0
+- Skipped: 0
+- Warnings: 1 (Starlette deprecation warning)
+- Execution time: 404.30 seconds
+
+MCP Streamable HTTP and authenticated commerce
+integration verified using the official Python MCP SDK.
+
+All Phase 1 and Phase 2 tests continue to pass.
+
+### Manual MCP Inspector Verification
+Tested on December 24, 2026.
+
+- MCP Inspector: v2.20.0
+- Node.js: v24.24.0
+- MCP protocol: 2025-11-25
+- Transport: Streamable HTTP
+- Authentication: Per-user JWT
+- Tools discovered: 12/12
+- Mandatory tools manually tested: 8/8
+
+Verified restaurant search, menus, cart operations,
+budget enforcement, dietary and allergen restrictions,
+order previews, checkout, duplicate prevention,
+tracking, cancellation and high-value reconfirmation.
+
+Deployment and official AI intent evaluations
+are pending.

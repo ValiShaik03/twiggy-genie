@@ -1,20 +1,24 @@
 from uuid import uuid4
+from contextlib import asynccontextmanager
+from starlette.routing import Route
 
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from psycopg.errors import UniqueViolation
 
-from .config import origins
+from .mcp_server import mcp, mcp_http, PathCORSMiddleware
 from .commerce_routes import router as commerce_router
 from .database import get_db
 from .schemas import EvalProfile, Login, Profile, Signup, TokenResponse
 from .security import DUMMY_HASH, create_token, get_current_user, hasher, unauthorized
 
-app = FastAPI(title="Twiggy Genie", version="0.2.0")
-app.add_middleware(
-    CORSMiddleware, allow_origins=origins(),
-    allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Authorization", "Content-Type"],
-)
+@asynccontextmanager
+async def lifespan(app):
+    async with mcp.session_manager.run():
+        yield
+
+
+app = FastAPI(title="Twiggy Genie", version="0.3.0", lifespan=lifespan)
+app.add_middleware(PathCORSMiddleware)
 
 
 app.include_router(commerce_router)
@@ -98,3 +102,7 @@ def eval_token(data: EvalProfile, conn=Depends(get_db)):
     ).fetchone()
     conn.commit()
     return {"token": create_token(user["id"])}
+
+
+# Exact ASGI route: the SDK receives /mcp unchanged, with no doubled path or redirect.
+app.router.routes.append(Route("/mcp", endpoint=mcp_http, methods=["GET", "POST", "DELETE"]))

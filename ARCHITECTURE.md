@@ -34,8 +34,7 @@ commerce_models.py: typed input/output contracts, Decimal money.
 commerce_rules.py: deterministic dietary and allergy checks, ETA, and lifecycle clock.
 commerce.py: SQL and business logic; reusable for MCP.
 commerce_routes.py: REST, verified user identity, commit after successful service call.
-The database dependency rolls back on exceptions. Future MCP callers must use the
-same transaction pattern and pass their verified token's user ID to each service.
+The database dependency rolls back on exceptions. The Phase 3 MCP adapter uses the same transaction pattern and verified identity.
 
 ## Search / ETA
 Filter within the profile's city and open restaurants, respect user diet and allergens.
@@ -98,8 +97,57 @@ and repeated cancellation returns the same cancelled order.
 Orders keep price and delivery details as snapshots. No actual delivery/payment.
 
 ## Next phases and deployment
-MCP & Genie will call the same services, not implement parallel guardrails.
+MCP calls the same services; Genie will reuse the MCP tools, not implement parallel guardrails.
 Add a least-privilege runtime database role, HTTPS, narrow production CORS,
 rate limits for signup/login/eval-token and commerce, connection pooling, monitoring,
 test-user/expired-confirmation cleanup and dependency pinning before deployment.
 Review token expiry, revocation/session handling and security against real deployment.
+
+
+## Phase 3 MCP adapter
+
+Official Python MCP SDK 1.30.0 (maintained v1 line), stateless Streamable HTTP,
+JSON responses, mounted via an exact Starlette ASGI Route at /mcp. The FastAPI
+lifespan enters the initialized SDK session manager. No persistent client sessions
+or global user variables. Transport security requires explicit Host and Origin
+allowlists, 256 KiB SDK request body limit; MCP-only CORS supports protocol headers
+while the REST CORS policy is preserved. Production must set TWIGGY_ENV=production
+and explicit MCP_ALLOWED_HOSTS / MCP_ALLOWED_ORIGINS; use HTTPS and trusted frontend
+origins. Native clients with no Origin still require authentication.
+
+AuthenticatedMCP validates the existing JWT (signature, expiry, issuer, audience,
+subject) and existing user on each protocol request before dispatch, including
+initialize and tools/list. The verified UUID is request-scope state; SDK Context
+maps to the current HTTP request. The adapter offloads sync DB operations to a worker
+thread and uses a fresh transaction for each tool. Output is validated against the
+existing response models before commit; known commerce HTTP exceptions become
+ToolError messages while unexpected exceptions become generic failures. No JWT or SQL
+error is included in tool results.
+
+Eight required tools plus set_quantity, remove_item, set_cart_budget and
+confirm_high_value. No separate business logic or database migration. The MCP
+client must ask the human before place_order and confirm_high_value; the backend
+cannot infer genuine human consent merely from a tool call. Phase 4 will enforce
+the dialogue policy, while preview/expiry/ownership/high-value checks remain in code.
+MCP's preissued JWT contract supports Inspector and direct bearer clients; OAuth
+discovery and generic third-party sign-in are not implemented.
+
+## Phase 3 Verification
+
+Verified on December 24, 2026:
+
+- Full Supabase regression and MCP HTTP integration:
+  10 tests passed, zero failures, zero skipped,
+  1 non-blocking Starlette deprecation warning.
+- Execution time: 404.30 seconds.
+- Official MCP Inspector v2.20.0 connected successfully
+  using Streamable HTTP, MCP protocol 2025-11-25
+  and per-user JWT authentication.
+- All 12 tools discovered; all eight mandatory tools
+  manually exercised.
+- Budget, dietary and allergen guardrails verified.
+- Order preview, replay prevention, tracking,
+  cancellation and high-value reconfirmation verified.
+
+Production deployment and official AI intent evaluations
+remain pending. See PHASE_3_GUIDE.md.
