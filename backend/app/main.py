@@ -7,6 +7,7 @@ from psycopg.errors import UniqueViolation
 
 from .mcp_server import mcp, mcp_http, PathCORSMiddleware
 from .commerce_routes import router as commerce_router
+from .agent.routes import router as chat_router
 from .database import get_db
 from .schemas import EvalProfile, Login, Profile, Signup, TokenResponse
 from .security import DUMMY_HASH, create_token, get_current_user, hasher, unauthorized
@@ -17,11 +18,12 @@ async def lifespan(app):
         yield
 
 
-app = FastAPI(title="Twiggy Genie", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="Twiggy Genie", version="0.4.0", lifespan=lifespan)
 app.add_middleware(PathCORSMiddleware)
 
 
 app.include_router(commerce_router)
+app.include_router(chat_router)
 
 
 @app.get("/api/health")

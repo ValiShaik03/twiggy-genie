@@ -2,7 +2,7 @@
 
 India AI Open Round 2 — simulated food ordering through AI assistants.
 
-## Implemented (Phases 1–3)
+## Implemented (Phases 1–4)
 
 - FastAPI, React + Vite, Supabase PostgreSQL, Argon2 and JWT.
 - User registration, login, profile and fresh evaluation users.
@@ -11,7 +11,8 @@ India AI Open Round 2 — simulated food ordering through AI assistants.
 - Estimated ETA, cart editing, budget controls, expiring previews, high-value reconfirmation.
 - Simulated orders, immutable purchase prices, tracking, cancellation and per-user isolation.
 - Authenticated MCP Streamable HTTP adapter with structured tool schemas (Phase 3).
-- No real payments or deliveries. No runtime LLM yet.
+- LangGraph Genie chat backend with configurable Groq read-only search and deterministic commerce gates (Phase 4).
+- No real payments or deliveries.
 
 ## Setup
 Use PHASE_1_GUIDE.md to set up Windows, dependencies, PostgreSQL and the original catalogue.
@@ -70,8 +71,7 @@ $env:RUN_DB_TESTS = "1"
 python -m pytest -q
 Remove-Item Env:RUN_DB_TESTS
 ```
-Verified: All 10 automated tests passed, including
-8 Phase 1/2 tests and 2 MCP integration tests.
+Latest verified run: all 24 automated tests passed, including the 10 original Phase 1–3 tests and 14 Phase 4 tests.
 Integration tests create temporary users and remove only their records; no catalogue row is changed. The original Phase 1
 tests are retained.
 Phase 2 verification results are documented below.
@@ -101,7 +101,7 @@ checkout, cancellation and user isolation verified.
 Official AI intent evaluations are pending.
 
 ## Remaining
-LangGraph/Groq agent, chat UI, official evaluation runner
+Chat UI, official evaluation runner
 and deployment hardening. See ARCHITECTURE.md for design and remaining limitations.
 
 ## Phase 3 Verification Results
@@ -140,3 +140,41 @@ tracking, cancellation and high-value reconfirmation.
 
 Deployment and official AI intent evaluations
 are pending.
+
+## Phase 4 — Genie chat backend
+
+POST /api/chat requires the existing bearer JWT. JSON: message (1–2000 chars),
+request_id (UUID, unique per turn), optional conversation_id (UUID). Returns
+assistant_message, conversation_id, request_id, authoritative cart (or null if unavailable),
+pending_confirmation, preview/order when applicable, safe tool traces, latency_ms and
+provider token usage. Costs are unavailable (null). LangGraph routes deterministic
+commerce gates and configurable Groq catalogue discovery through the real MCP client.
+Apply database/003_chat.sql once; append GROQ_API_KEY, GROQ_MODEL and GENIE_MCP_URL
+to existing backend/.env. Do not reseed. See PHASE_4_GUIDE.md for Windows setup,
+full regression suite, manual Groq demo and limitations. No chat UI or official
+intent evaluation implemented yet.
+
+## Phase 4 verification (December 24, 2026)
+
+Development machine: Windows, Python 3.12.10, pytest 9.2.0.
+Full suite: **24 passed, 0 failed, 0 skipped in 547.13 seconds (9:07)**.
+No warning was reported in this run. All ten Phase 1–3 tests and fourteen
+Phase 4 tests passed, including authenticated live development-database chat
+integration with controlled fake model. The separate manual Swagger demonstration
+used genuine Groq and authenticated MCP against the development database.
+
+Manually verified: compatible catalogue search/menu, add-to-cart, multi-turn quantity,
+budget rejection without cart change, explicit budget change, preview then approval,
+normal simulated checkout, same-request replay, tracking, high-value two-turn approval
+and checkout at INR 2058, budget reset and cleared cart.
+
+After the hotfix, fresh live searches showed:
+| Query | Before: relevant / returned | After: relevant / returned | Tokens before → after | Search calls before → after | Latency before → after |
+|---|---:|---:|---:|---:|---:|
+| Spicy vegetarian biryani under INR 300 | 8/10 | 9/9 | 2246 → 1164 | 2 → 1 | 19.704s → 14.390s |
+| Paneer biryani under INR 400 | 0/0 (no results) | 10/10 | 7351 → 1247 | 3 → 1 | 22.422s → 15.672s |
+
+These are two individual live query comparisons, not aggregate or official evaluation scores.
+Windows async Psycopg compatibility uses `python run_server.py` from backend.
+The original dataset and commerce guards are unchanged. No official intent evaluation,
+chat UI, deployment or live payment is claimed. See PHASE_4_HOTFIX.md for design scope.

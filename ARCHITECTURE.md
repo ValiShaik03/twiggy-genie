@@ -85,7 +85,7 @@ Above INR 2000, the additional endpoint must receive explicit JSON true and reco
 approval on that same still-valid confirmation. Checkout refuses it without this
 record. At exactly INR 2000 this additional step is not required.
 The normal place endpoint itself is the manual confirmation action after preview;
-the future Genie agent must wait for user yes before invoking it. MCP must expose
+the Genie agent must wait for user yes before invoking it. MCP must expose
 the extra approval as an explicit step rather than silently claiming consent.
 
 ## Simulated lifecycle
@@ -97,7 +97,7 @@ and repeated cancellation returns the same cancelled order.
 Orders keep price and delivery details as snapshots. No actual delivery/payment.
 
 ## Next phases and deployment
-MCP calls the same services; Genie will reuse the MCP tools, not implement parallel guardrails.
+MCP calls the same services; Genie reuses the MCP tools, not implement parallel guardrails.
 Add a least-privilege runtime database role, HTTPS, narrow production CORS,
 rate limits for signup/login/eval-token and commerce, connection pooling, monitoring,
 test-user/expired-confirmation cleanup and dependency pinning before deployment.
@@ -127,7 +127,7 @@ error is included in tool results.
 Eight required tools plus set_quantity, remove_item, set_cart_budget and
 confirm_high_value. No separate business logic or database migration. The MCP
 client must ask the human before place_order and confirm_high_value; the backend
-cannot infer genuine human consent merely from a tool call. Phase 4 will enforce
+cannot infer genuine human consent merely from a tool call. Phase 4 enforces
 the dialogue policy, while preview/expiry/ownership/high-value checks remain in code.
 MCP's preissued JWT contract supports Inspector and direct bearer clients; OAuth
 discovery and generic third-party sign-in are not implemented.
@@ -151,3 +151,54 @@ Verified on December 24, 2026:
 
 Production deployment and official AI intent evaluations
 remain pending. See PHASE_3_GUIDE.md.
+## Phase 4 — Genie conversational backend
+
+The POST /api/chat route uses existing JWT authentication. It reserves a durable
+request ID and owns a dedicated PostgreSQL session advisory lock per user, not
+a commerce row lock across MCP requests. Use direct/session-pooler PostgreSQL
+connections. Conversation and request records enforce ownership via composite FK.
+Completed request responses are cached transactionally with conversation state;
+a crash-reserved request cannot repeat automatically. External effects and chat
+state are not a distributed transaction. No credentials or raw current profile
+address are passed to Groq; known sensitive strings are redacted from user text.
+Free text can contain unexpected sensitive data, so do not enter private information.
+
+LangGraph nodes interpret, clarify, select, execute, review and respond. The
+official MCP client initializes and discovers twelve tools at the configured
+trusted URL per turn, forwards the request JWT only to MCP, validates input/output
+schemas and handles errors. Groq receives only read-only search/menu schemas.
+Explicit cart operations are deterministic and require an unambiguous selection
+from catalogue results (or current cart). Returned tool data is untrusted, and
+model text cannot claim a success or authorize a mutation. Search pages and
+model/tool iterations are bounded. Backend guardrails are unchanged. Two-call
+swaps add first then remove, can be rejected on temporary budget, and are not atomic.
+
+A pending preview stores the actual cart snapshot, revision, profile version,
+expiry and approval stage. A whole subsequent affirmative user turn is required.
+A second separate turn is mandatory above INR 2000. Any stale preview, refusal,
+or other turn invalidates approval; a fresh preview may be shown, but another
+affirmative turn is needed. Existing MCP checks enforce ownership, expiry,
+profile/cart revision, exact price and one-time usage atomically. No automatic
+placement retries or model-selected confirmation. Explicit budget override is
+deterministic and never inferred from a search price. Actual token metadata and
+time are returned, with estimated cost null. Chat records need a retention policy
+before deployment. See PHASE_4_GUIDE.md for verification status and walkthrough.
+
+Windows async database operations require a compatible selector event loop.
+The shared launcher and HTTP test fixture use the same loop factory.
+Simple explicit price-bounded dish searches use a canonical dish-name q filter
+derived from the latest request, relevant diet/spice/price constraints, and
+dish-name relevance validation. Identical normalized search calls in a turn are
+skipped. Complex requests use the model's read-only tool selection. This narrow
+parser is not a general semantic search engine; manual relevance comparisons
+do not establish universal accuracy.
+
+Verification: December 24, 2026, Windows/Python 3.12.10: all 24 automated tests
+passed (547.13 seconds), zero failures/skips. This includes the original commerce,
+auth and MCP tests, deterministic agent tests, actual loopback MCP HTTP smoke,
+and development-DB chat HTTP integration with a controlled fake model. Genuine
+Groq manual verification separately demonstrated search, cart, budget, checkout,
+idempotent replay, tracking and two-stage high-value confirmation through the
+agent. See README.md and PHASE_4_GUIDE.md for results and limitations.
+The SDK lifespan is single-use, so the shared test HTTP fixture is session-scoped.
+Official intent evaluation and deployment remain pending.
