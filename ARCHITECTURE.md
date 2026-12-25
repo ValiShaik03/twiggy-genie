@@ -202,3 +202,61 @@ idempotent replay, tracking and two-stage high-value confirmation through the
 agent. See README.md and PHASE_4_GUIDE.md for results and limitations.
 The SDK lifespan is single-use, so the shared test HTTP fixture is session-scoped.
 Official intent evaluation and deployment remain pending.
+
+## Phase 5 — React client
+
+React/Vite uses the preexisting signup/login/profile APIs. The auth form and
+profile editor preserve the six catalogue cities, diet/allergen fields,
+integer budget and password bounds. Coordinate fields are intentionally
+omitted from PUT so the server preserves them only if city/address match.
+No token, password or profile data is persisted in browser storage.
+
+A session-scoped controller is the sole owner of cart, pending preview,
+conversation ID, message timeline, known order snapshots and retry body.
+React subscribes to it via useSyncExternalStore. A synchronous request lock
+prevents overlapping chat/profile/cart-refresh mutations; the disposed
+controller suppresses late results, clears state and credentials. GET browse
+requests are read-only, cancel their UI updates on dependency change and
+cannot change the cart. An explicit 401 triggers logout. Orders poll via
+authenticated GET only while a known selected order is nonterminal and the
+session is idle; a poll superseded by a mutation is ignored.
+
+Each user chat turn calls POST /api/chat with a fresh secure UUID and latest
+server-returned conversation ID. After network/5xx/409/429 uncertainty the
+original immutable body is retained for explicit same-ID retry, not automatic
+mutation replay. A successful retry also refreshes authoritative cart state.
+A user can inspect the actual cart and track known orders, then explicitly
+abandon uncertainty and start a fresh conversation. The existing API cannot
+list prior orders or recover unknown order IDs after a durable unfinished
+request; the UI warns about this rather than claiming no order exists.
+
+The chat renders text safely and parses the deterministic catalogue reply into
+cards only when every result line matches its documented format. IDs shown in
+that response are the only direct Add/Replace card actions; browse/menu REST
+results only seed an explicit Genie menu-search prompt. No hidden model or
+automatic ordering call is introduced. The latest successful server CartView
+is authoritative, with money displayed using integer paise; null/failed cart
+reads are marked stale and cart approval/actions disabled until refreshed.
+Tools and usage display actual response metadata. API is non-streaming.
+
+Review sends an explicit chat intent; preview controls depend on pending stage,
+expiry, current cart revision/snapshot and violation checks. Profile save
+clears local approval and starts a fresh conversation. The second high-value
+approval is a separate deliberate user turn. The browser never calls direct
+placement, preview or high-value REST endpoints and never fabricates success.
+Server-side authorization, expiry, profile version, snapshot checks and MCP
+commerce guards remain authoritative. There is no new migration, payment,
+delivery or official evaluation code. Message history and known order IDs
+last only for the current login, as no conversation/order listing API exists.
+
+Verification (December 25, 2026): Windows frontend controller tests passed
+14/14 and Vite production build succeeded in 2.16 seconds. The full unchanged
+backend suite passed 24/24, zero failures/skips, in 532.35 seconds with the
+development database and official catalogue. Separate Chromium smoke passed
+with mocked HTTP responses. The project owner's live browser screenshots show
+authentication, real search, live cart/quantity and budget rejection, preview
+and refusal, checkout, tracking, cancellation, two-stage high-value approval,
+budget reset and visible isolation after account change. Additional edge-case
+and server ownership checks are covered by automated tests, not claimed as
+individually demonstrated live. Official intent evaluation and deployment
+remain pending (see PHASE_5_GUIDE.md).

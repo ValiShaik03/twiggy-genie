@@ -2,7 +2,7 @@
 
 India AI Open Round 2 — simulated food ordering through AI assistants.
 
-## Implemented (Phases 1–4)
+## Implemented (Phases 1–5)
 
 - FastAPI, React + Vite, Supabase PostgreSQL, Argon2 and JWT.
 - User registration, login, profile and fresh evaluation users.
@@ -12,6 +12,7 @@ India AI Open Round 2 — simulated food ordering through AI assistants.
 - Simulated orders, immutable purchase prices, tracking, cancellation and per-user isolation.
 - Authenticated MCP Streamable HTTP adapter with structured tool schemas (Phase 3).
 - LangGraph Genie chat backend with configurable Groq read-only search and deterministic commerce gates (Phase 4).
+- Responsive React Genie workspace with real chat API integration, authoritative cart, safe approval controls, catalogue browsing and server-derived tracking (Phase 5).
 - No real payments or deliveries.
 
 ## Setup
@@ -71,7 +72,7 @@ $env:RUN_DB_TESTS = "1"
 python -m pytest -q
 Remove-Item Env:RUN_DB_TESTS
 ```
-Latest verified run: all 24 automated tests passed, including the 10 original Phase 1–3 tests and 14 Phase 4 tests.
+Latest full backend regression (December 25, 2026): all 24 automated tests passed, including the 10 original Phase 1–3 tests and 14 Phase 4 tests.
 Integration tests create temporary users and remove only their records; no catalogue row is changed. The original Phase 1
 tests are retained.
 Phase 2 verification results are documented below.
@@ -101,8 +102,7 @@ checkout, cancellation and user isolation verified.
 Official AI intent evaluations are pending.
 
 ## Remaining
-Chat UI, official evaluation runner
-and deployment hardening. See ARCHITECTURE.md for design and remaining limitations.
+Official evaluation runner and deployment hardening. See ARCHITECTURE.md for design and remaining limitations.
 
 ## Phase 3 Verification Results
 
@@ -151,8 +151,8 @@ provider token usage. Costs are unavailable (null). LangGraph routes determinist
 commerce gates and configurable Groq catalogue discovery through the real MCP client.
 Apply database/003_chat.sql once; append GROQ_API_KEY, GROQ_MODEL and GENIE_MCP_URL
 to existing backend/.env. Do not reseed. See PHASE_4_GUIDE.md for Windows setup,
-full regression suite, manual Groq demo and limitations. No chat UI or official
-intent evaluation implemented yet.
+full regression suite, manual Groq demo and limitations. Phase 5 adds the chat UI;
+official intent evaluation is not implemented.
 
 ## Phase 4 verification (December 24, 2026)
 
@@ -176,5 +176,53 @@ After the hotfix, fresh live searches showed:
 
 These are two individual live query comparisons, not aggregate or official evaluation scores.
 Windows async Psycopg compatibility uses `python run_server.py` from backend.
-The original dataset and commerce guards are unchanged. No official intent evaluation,
-chat UI, deployment or live payment is claimed. See PHASE_4_HOTFIX.md for design scope.
+The original dataset and commerce guards are unchanged. At the Phase 4 milestone, no
+chat UI, official intent evaluation, deployment or live payment was claimed. See PHASE_4_HOTFIX.md for design scope.
+
+## Phase 5 — Genie web application
+
+From backend, start the existing `python run_server.py` launcher. From frontend,
+run `npm ci`, set `VITE_API_BASE_URL=http://localhost:8000` in frontend/.env
+(public API base only), and run `npm run dev`. Allow the actual frontend origin
+in backend FRONTEND_ORIGINS; never use wildcard CORS. Open the printed Vite URL.
+No new migration, seed, frontend dependencies or backend changes.
+
+Use signup/login, profile preferences, restaurant/menu discovery, Genie chat,
+live cart, explicit order preview and deliberate one/two-step confirmation.
+Order tracking reads actual status and cancellation uses the existing chat
+policy. All ordering remains simulated. The browser holds JWT, conversation
+history and working cart/order state in memory only; logout or 401 clears it.
+The frontend never sends a hidden approval or calls the placement endpoint.
+See PHASE_5_GUIDE.md for request recovery and the Windows acceptance checklist.
+
+### Phase 5 verification (December 25, 2026)
+
+| Check | Result |
+|---|---|
+| Windows frontend controller tests (mock API boundary) | 14 passed, 0 failed, 0 skipped |
+| Windows production build (Vite 7.3.8) | Passed, 2.16 seconds |
+| Windows full backend regression (Python 3.12.10, pytest 9.2.0, development DB and official dataset) | 24 passed, 0 failed, 0 skipped; 532.35 seconds |
+| Chromium desktop/mobile smoke (mock HTTP API) | Passed |
+| Guided live browser scenarios (user-provided screenshots) | 10/10 completed |
+
+The live browser demonstration exercised authentication, real catalogue search and
+tool trace, add-to-cart, quantity/budget rejection, preview/decline, normal checkout,
+tracking, cancellation, high-value double approval, cart/budget reset, and visible
+session isolation after changing accounts. A ₹228 dish was increased to two
+portions (₹456); the third was rejected by the ₹500 cap. Normal checkout placed
+₹456; a separate ₹286 order was cancelled after 29 seconds. A ₹2,288 order under
+an explicitly set ₹3,000 cap required two approvals before placement. The cart
+then returned to ₹0 and the default ₹500 budget. A new profile showed no orders
+in that session. Backend ownership is covered separately by automated tests.
+
+The search trace reported 14.64 seconds, 965 input and 157 output tokens; these
+are measurements for one request, not aggregate or official evaluation metrics.
+Earlier isolated packaging checks (19 backend passed, 5 skipped without DB/ZIP)
+are superseded by the full Windows regression. The browser smoke uses synthetic
+fixtures, not live commerce data. Live evidence was supplied by the project owner,
+not independently rerun by the packaging environment.
+
+Additional edge-case coverage (expired previews, stale profile/cart, request
+retries, API errors, duplicate clicks and foreign-resource isolation) comes from
+automated tests; not every optional manual checklist step has live screenshot
+evidence. Official intent evaluation and deployment remain pending.
