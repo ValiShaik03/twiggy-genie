@@ -17,7 +17,7 @@ YES = {"yes","yes please","confirm","confirmed","yes confirm","yes place the ord
 CHECKOUT = {"order this","order now","checkout","check out","place order","place the order","preview order","preview","order my cart","buy this"}
 WORDS = {"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,"eight":8,"nine":9,"ten":10}
 SYSTEM = """You are Genie, a food catalogue search assistant. Use search_restaurants/get_menu only.
-Interpret search terms, cuisine, price per dish, spice (0–5), rating, Jain/vegetarian and ETA filters.
+Interpret search terms, cuisine, price per dish, spice (0–5), rating, Jain/vegetarian and ETA filters. Explicit non-vegetarian-only requests mean veg_type=nonveg, not the broad nonveg profile diet.
 For a named dish use q with its plain dish name, not cuisine; cuisine is the restaurant cuisine.
 Do not repeat identical searches or silently broaden a specific dish request. The latest request takes precedence over older context.
 For spicy use min_spice 3 unless user specifies otherwise. For cheaper use sort price. Never relax restrictions.
@@ -54,9 +54,27 @@ class State(TypedDict, total=False):
 def normalized(text):
     return re.sub(r"[.!?]+$","",re.sub(r"\s+"," ",text.lower().strip())).strip()
 
+NONVEG = re.compile(r"\bnon[- ]?veg(?:etarian)?\b")
+
+
+def explicit_nonveg(text):
+    """A positive, unambiguous meat/fish request, not a broad profile setting."""
+    t=normalized(text)
+    # A statement about the user's profile is not itself a meat-only search.
+    t=re.sub(r"\b(?:i am|i[’']m|my (?:diet|profile) is)\s+(?:a\s+)?non[- ]?veg(?:etarian)?\b", " ", t)
+    if not NONVEG.search(t): return False
+    # An egg allergy clause is not a request for an egg dish.
+    labels,rest=allergy_request(t)
+    if labels is not None: t=rest
+    if re.search(r"\b(?:not|no|without|avoid|except)\s+(?:any\s+)?non[- ]?veg(?:etarian)?\b",t): return False
+    # Do not force meat-only if the user explicitly asks for other dietary categories too.
+    return not re.search(r"\b(?:veg(?:etarian)?|jain|egg(?:etarian)?)\b",NONVEG.sub(" ",t))
+
+
 def explicit_dish_phrase(text):
     """Narrow only simple price-bounded dish requests; do not infer complex intent."""
     t=normalized(text)
+    if explicit_nonveg(t): t=re.sub(r"\s+"," ",NONVEG.sub(" ",t))
     match=re.fullmatch(r"(?:please )?(?:find|search for|show me) ([a-z ]{2,80}) (?:under|below|up to)\s*(?:₹|rs\.?|inr)?\s*\d+(?:\.\d{1,2})?",t)
     if not match: return None
     terms=match[1].split()
@@ -114,6 +132,8 @@ def search_intent(text):
     """
     t=normalized(text)
     _,t=allergy_request(t)
+    meat_only=explicit_nonveg(t)
+    if meat_only: t=re.sub(r"\s+"," ",NONVEG.sub(" ",t))
     t=re.sub(r"\b(?:that arrives in|arrives in|within)\s*\d+\s*minutes?", " ",t)
     t=re.sub(r"\b(?:under|below|within|up to)\s*(?:₹|rs\.?|inr)?\s*\d+(?:\.\d{1,2})?", " ",t)
     t=re.sub(r"\bi am (?:vegetarian|veg|jain)\b"," ",t)
@@ -123,6 +143,8 @@ def search_intent(text):
     t=re.sub(r"[,.;!?]"," ",t)
     words=t.split()
     generic={"a","an","some","something","food","meal","meals","breakfast","lunch","dinner","snack","snacks","dessert","desserts","spicy","vegetarian","veg","jain","light","nice","good","best","cheap","affordable","please"}
+    if meat_only and (not words or set(words)<=generic|{"dish","dishes","options"}):
+        return {}
     if words and set(words)<=generic and set(words)&{"food","meal","meals","breakfast","lunch","dinner","snack","snacks","dessert","desserts","something"}:
         return {"cuisine":"Desserts"} if set(words)&{"dessert","desserts"} else {}
     # Only a bounded plain dish phrase with an explicit serving count.
@@ -322,7 +344,7 @@ async def interpret(s):
             # Only choose official IDs seen in this conversation. Unseen names require search.
             choice=select_dish(t,m.get("choices",[]),False)
             if choice:
-                if (re.search(r"\bjain\b",t) and not (choice["veg_type"]=="veg" and choice["jain_friendly"])) or (re.search(r"\b(?:vegetarian|veg)\b",t) and not re.search(r"\bnon[- ]?veg",t) and choice["veg_type"]!="veg"):
+                if (explicit_nonveg(t) and choice["veg_type"]!="nonveg") or (re.search(r"\bjain\b",t) and not (choice["veg_type"]=="veg" and choice["jain_friendly"])) or (re.search(r"\b(?:vegetarian|veg)\b",t) and not re.search(r"\bnon[- ]?veg",t) and choice["veg_type"]!="veg"):
                     s["response"]="That dish does not meet the requested diet. No change made."; return s
                 if m.get("choices_version",s["profile_version"])!=s["profile_version"]:
                     s["response"]="Your profile changed. Please search again before choosing a dish."; return s
@@ -447,6 +469,11 @@ async def execute(s):
             name="search_restaurants"
             args={"q":venue,"page":1,"sort":"rating"}
             phrase=None
+        # Apply after every compiler rewrite. Saved profile restrictions stay in MCP.
+        meat_only=explicit_nonveg(t)
+        if meat_only:
+            args.pop("diet",None)  # do not inherit a contradictory model-only diet filter
+            args["veg_type"]="nonveg"
         eta_limit=re.search(r"\b(?:arrives in|within)\s*(\d+)\s*minutes?\b",t)
         if eta_limit:
             requested=int(eta_limit[1])
@@ -482,6 +509,7 @@ async def execute(s):
             dishes=result.get("dishes",[]) if name=="get_menu" else [d for r in result["results"] if not venue or normalized(r.get("name",""))==venue for d in r["sample_dishes"]]
             for d in dishes:
                 if (d["dish_id"]!=s.get("current_swap") and (not phrase or phrase in normalized(d["name"]))
+                    and (not meat_only or d.get("veg_type")=="nonveg")
                     and allergy_compatible(s.get("requested_allergens",[]),d)
                     and (not args.get("diet") or diet_allows(args["diet"],d))
                     and (upper is None or Decimal(d["price"])<=Decimal(upper))
