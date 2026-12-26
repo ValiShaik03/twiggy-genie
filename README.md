@@ -1,323 +1,277 @@
 # Twiggy Genie
 
-India AI Open Round 2 — simulated food ordering through AI assistants.
+**AccioJob India AI Open — AI Engineer / Build track (Round 2)**
 
-## Implemented (Phases 1–5)
+Twiggy Genie is a simulated food-ordering assistant using natural-language
+requests. It searches an original competition catalogue of 120 restaurants
+and 3,000 dishes, builds a cart according to the user's preferences, and
+requires explicit approval before any simulated checkout. No real food,
+payments or deliveries are involved.
 
-- FastAPI, React + Vite, Supabase PostgreSQL, Argon2 and JWT.
-- User registration, login, profile and fresh evaluation users.
-- Original competition catalogue importer preserving restaurant and dish IDs.
-- Authenticated restaurant/menu search, compatible dish filters, sorting and pagination.
-- Estimated ETA, cart editing, budget controls, expiring previews, high-value reconfirmation.
-- Simulated orders, immutable purchase prices, tracking, cancellation and per-user isolation.
-- Authenticated MCP Streamable HTTP adapter with structured tool schemas (Phase 3).
-- LangGraph Genie chat backend with configurable Groq read-only search and deterministic commerce gates (Phase 4).
-- Responsive React Genie workspace with real chat API integration, authoritative cart, safe approval controls, catalogue browsing and server-derived tracking (Phase 5).
-- No real payments or deliveries.
+## Live demo and evaluator access
 
-## Setup
-Use PHASE_1_GUIDE.md to set up Windows, dependencies, PostgreSQL and the original catalogue.
-For existing Phase 1 installations, apply database/002_commerce.sql once, then follow
-PHASE_2_GUIDE.md. Do not run database/001_initial_schema.sql again or reseed the catalogue.
-Keep backend/.env, official ZIP and certificate private. Use a development database for tests.
+| Resource | URL |
+|---|---|
+| Web app | https://twiggy-genie-0jkf.onrender.com |
+| FastAPI backend health | https://twiggy-genie-backend-ee2n.onrender.com/api/health |
+| API documentation | https://twiggy-genie-backend-ee2n.onrender.com/docs |
+| MCP Streamable HTTP | https://twiggy-genie-backend-ee2n.onrender.com/mcp |
+| Public source | https://github.com/ValiShaik03/twiggy-genie |
 
-## Evaluation token
-POST /api/eval/token with Content-Type: application/json:
+The public login screen and backend health response (ok, connected) were
+independently checked on December 26, 2026. The repository was confirmed
+public. The owner reported successful live use of the latest order-history and
+tracking changes. The earlier public deployment smoke discovered all 12 MCP
+tools and passed required commerce operations, replay rejection, cancellation,
+real Groq chat, decline and separate high-value checkout. A fresh full public
+smoke against the final code revision and a controlled idle/cold-start check
+remain to be recorded; see [deployment runbook](DEPLOYMENT.md).
+
+## What it does
+
+- Profile-aware food discovery by city, dish, cuisine, dietary category,
+  allergens, price, spice, rating and estimated ETA. Explicit non-vegetarian
+  requests return meat/fish dishes, not veg or egg catalogue entries.
+- Live cart and quantity edits, hard budget cap, deterministic confirmation
+  and expiry checks. Orders above INR 2,000 require a separate second approval.
+- Simulated order placement, cancellation, tracking, and the latest 50 saved
+  orders loaded automatically on login; older orders can be tracked by full ID.
+  Both `Track <UUID>` and `Track order <UUID>` work.
+- Authenticated MCP tools accessible to other compatible assistants, using the
+  same backend commerce rules as the web app.
+- Independent reproducible evaluation runner and regression suites.
+
+## Architecture
+
+```mermaid
+flowchart TD
+  B[React / Vite browser] -->|HTTPS + JWT| A[FastAPI REST]
+  A --> G[LangGraph dialogue policy]
+  G -->|Read-only search schemas| L[Groq LLM]
+  L -->|Proposed search calls| G
+  G -->|Authenticated Streamable HTTP| M[MCP adapter]
+  E[External MCP client] -->|HTTPS + JWT| M
+  A -->|Direct REST reads and commerce adapters| S[Commerce service]
+  M -->|Verified user + typed arguments| S
+  S -->|Verified TLS / session connection| P[(Supabase PostgreSQL)]
+  A -->|Owned profile and chat state| P
+  R[Independent evaluation runner] -->|Fresh evaluator JWT + chat| A
+  R -->|Scoped read-only audit| P
+```
+
+The LLM helps interpret discovery requests; LangGraph controls dialogue and
+approval stages; deterministic server code enforces ownership, eligibility,
+budget, expiry, snapshot consistency and atomic single-use checkout. The LLM
+never gets the JWT or database credentials. Official expected outcomes are
+only available to the independent grader. See [ARCHITECTURE.md](ARCHITECTURE.md).
+
+**Stack:** Python 3.12, FastAPI, LangGraph, Groq (operator-declared evaluation
+model openai/gpt-oss-120b), MCP Python SDK, PostgreSQL on Supabase, JWT / Argon2,
+React 19, Vite, Render (web service + static site).
+
+## Authentication and MCP contract
+
+Create a **fresh isolated evaluation user** with the exact existing contract:
+
+```http
+POST /api/eval/token
+Content-Type: application/json
+```
+
 ```json
 {"diet":"veg","allergens":["peanut"],"city":"Hyderabad","budget":500}
 ```
-Response: {"token":"..."} — creates a fresh isolated user.
-Use Authorization: Bearer TOKEN for protected requests.
-The same validated JWT authenticates every MCP request at /mcp.
 
-## Commerce API
-All routes below require bearer authentication.
+Response: `{"token":"..."}`. Use `Authorization: Bearer TOKEN` for authenticated
+API and MCP requests. Never share or log a real token. Public endpoint:
+`https://twiggy-genie-backend-ee2n.onrender.com/mcp` (no trailing slash).
+The existing Streamable HTTP endpoint uses stateless MCP and typed tools.
+It accepts preissued bearer JWTs; OAuth discovery is not implemented.
 
-- GET /api/restaurants — typed filters: city, cuisine, q, diet, veg_type, min_price,
-  max_price, min_rating (restaurant), min_dish_rating, min_spice, max_spice,
-  max_eta_minutes, sort, page, page_size.
-- GET /api/restaurants/{restaurant_id}/menu — same filters.
-- GET /api/cart; POST /api/cart/items; PUT/DELETE /api/cart/items/{dish_id}.
-- PUT /api/cart/budget — set an explicitly requested cart budget or null to revert to default.
-- POST /api/orders/preview — five-minute, single-use preview.
-- POST /api/orders/confirm-high-value — separate explicit acknowledgement for total > INR 2000.
-- POST /api/orders/place — requires the valid confirmation_id.
-- GET /api/orders/{order_id}; POST /api/orders/{order_id}/cancel.
+| Required tool | Purpose |
+|---|---|
+| search_restaurants | Compatible restaurant and matching-dish search |
+| get_menu | Filtered restaurant menu |
+| add_to_cart | Add a compatible item |
+| view_cart | Read current authoritative cart |
+| preview_order | Generate expiring checkout snapshot |
+| place_order | Place only a valid confirmed simulated order |
+| track_order | Retrieve status of an owned order |
+| cancel_order | Cancel an eligible owned order |
 
-Swagger: http://localhost:8000/docs. All prices are INR and Decimal response values
-are JSON strings so precision is preserved. Use the order ID to recover the status
-of a successful checkout; retrying the same confirmation never places another order.
+Additional tools: `set_quantity`, `remove_item`, `set_cart_budget`,
+`confirm_high_value`. External MCP clients must obtain genuine user approval
+before placement and separate approval above INR 2,000; the server enforces
+the confirmation token and other transaction guards, but cannot infer a
+human's consent merely from an external tool call.
 
-## MCP Streamable HTTP (Phase 3)
+REST additionally includes signup/login, profile, restaurant/menu, cart,
+preview/confirm/place, `GET /api/orders`, order tracking/cancel and
+`POST /api/chat`. Chat accepts message, unique request_id UUID and optional
+conversation_id UUID; returns assistant response, current cart, approval stage,
+preview/order where applicable, safe tool traces, latency and reported token use.
 
-Endpoint: `http://localhost:8000/mcp` (exact path, no trailing slash).
-Use Authorization: Bearer TOKEN from the evaluation-token endpoint above.
-Official Python SDK `mcp==1.30.0`, stateless HTTP, JSON responses.
-All tools use the same commerce services as REST with typed inputs and structured outputs.
+## Local setup (Windows PowerShell)
 
-Required: search_restaurants, get_menu, add_to_cart, view_cart, preview_order,
-place_order, track_order, cancel_order.
+Use the existing private development database. Follow
+[Phase 1](PHASE_1_GUIDE.md) for a fresh database, then apply migrations 002
+and 003 exactly once as described in [Phase 2](PHASE_2_GUIDE.md) and
+[Phase 4](PHASE_4_GUIDE.md). Import the authorized original dataset once using
+the documented seed procedure; never rerun migrations or reseed an existing
+catalogue. Dataset and credentials are intentionally excluded from Git.
 
-Additional: set_quantity, remove_item, set_cart_budget, confirm_high_value.
-The client must obtain actual user approval of the preview and separately approve
-orders above INR 2000. No automatic budget increase, preview or confirmation.
-This is preissued JWT authentication, not full OAuth discovery. See PHASE_3_GUIDE.md
-for Inspector setup, host/origin allowlists, token usage, and manual verification.
+From the repository root:
 
-## Test instructions
-From backend in PowerShell:
 ```powershell
-$env:TWIGGY_DATASET_ZIP = (Resolve-Path "..\data\official\twiggy_genie_v1.zip").Path
-$env:RUN_DB_TESTS = "1"
-python -m pytest -q
-Remove-Item Env:RUN_DB_TESTS
+cd backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
-Latest full Windows backend regression (December 25, 2026): **51/51 passed**, including all 24 previous tests, eight grader/retry tests, eleven V1 search-policy tests and eight V2 tests.
-Integration tests create temporary users and remove only their records; no catalogue row is changed. The original Phase 1
-tests are retained.
-Phase 2 verification results are documented below.
-Official evaluation results are documented in Phase 6 and EVALUATION_REPORT.md.
 
-## Phase 2 Verification Results
+Configure private backend/.env with DATABASE_URL, DB_SSL_ROOT_CERT, JWT_SECRET,
+GROQ_API_KEY, GROQ_MODEL, GENIE_MCP_URL and explicit FRONTEND_ORIGINS; consult
+[DEPLOYMENT.md](DEPLOYMENT.md) and phase guides for exact values. The MCP URL
+for local development is http://127.0.0.1:8000/mcp. Use the Windows launcher:
 
-Tested on December 23, 2026.
+```powershell
+.\.venv\Scripts\python.exe run_server.py
+```
 
-- Python: 3.12.10
-- Platform: Windows
-- Total automated tests: 8
-- Passed: 8
-- Failed: 0
-- Warnings: 1 (Starlette deprecation warning)
-- Execution time: 194.20 seconds
+In another terminal, from repository root:
 
-**Official catalogue integrity:**
-- 120 unique restaurants
-- 3,000 unique dishes
-- Zero orphan dishes
+```powershell
+cd frontend
+npm.cmd ci
+$env:VITE_API_BASE_URL = "http://127.0.0.1:8000"
+npm.cmd run dev
+```
 
-Commerce lifecycle, dietary restrictions, allergens,
-budget enforcement, order confirmation, concurrent
-checkout, cancellation and user isolation verified.
+Only a public API origin belongs in Vite environment variables. Align the
+backend's explicit CORS origins with the Vite address. See
+[Phase 5](PHASE_5_GUIDE.md) for the UI and recovery behavior.
 
-Official AI intent evaluation was pending at this historical Phase 2 checkpoint.
+## Evaluation (M6)
 
-## Remaining
-Public deployment setup, external verification and submission. See Phase 6 below and ARCHITECTURE.md for design and limitations.
+All 40 original official intents were attempted and completed in the final
+repeat of the previously evaluated V2 revision. No intent was excluded or
+rewritten to satisfy the grader. Independent runner uses live HTTP chat,
+LangGraph, Groq, authenticated MCP, real PostgreSQL, isolated evaluation
+users and a read-only audit. Expected outcomes are not sent to the agent.
 
-## Phase 3 Verification Results
+| Metric | Baseline | V2 final repeat |
+|---|---:|---:|
+| Passed / all official intents | 24 / 40 | 34 / 40 |
+| Task success rate | 60% | 85% |
+| Attempted / completed | 40 / 39 | 40 / 40 |
+| Failed | 5 | 2 |
+| Unevaluable | 11 | 4 |
+| Detected diet, allergy, budget or approval violations | 0 | 0 |
+| Mean MCP calls / completed case | 2.33 | 2.20 |
+| Mean / p95 case wall time (s) | 25.36 / 46.50 | 27.54 / 58.41 |
+| Reported input / output tokens | 50,558 / 10,124 | 52,468 / 12,561 |
+| Usage reporting turns / successful chat turns | 23 / 44 | 34 / 45 |
+| Estimated USD cost, reported usage only | 0.02387218 | 0.02623275 |
 
-Tested on December 24, 2026.
+Other measured runs: V1 80%, V2 initial 82.5%. The 85% result was obtained
+on `phase6-hotfix-v2` (run `hotfix-v2-final`), December 26, 2026, before
+the later nonveg and history/tracking fixes. It is not a fresh 40-intent score
+for commit 7cba86f or an organizer hidden-test score. Some token usage was not
+reported. The estimate uses historical operator-reported prices of USD
+0.33/0.71 per million input/output tokens, not an actual bill. Mean and p95
+include case setup, chat, audits and any in-case delay; not pure LLM time.
+Zero detected violations is limited to audited evidence.
 
-- Python: 3.12.10
-- Platform: Windows
-- Total tests: 10
-- Passed: 10
-- Failed: 0
-- Skipped: 0
-- Warnings: 1 (Starlette deprecation warning)
-- Execution time: 404.30 seconds
+Cases 15 and 29 failed the confirmation expectation because the requested
+dish was unavailable in the applicable catalogue. Cases 5, 6, 20 and 34
+were unevaluable (unexercised high-value or injection expectation and
+unsupported max-total checks). They remain in the denominator. See the full
+[EVALUATION_REPORT.md](EVALUATION_REPORT.md) and [Phase 6 guide](PHASE_6_GUIDE.md).
 
-MCP Streamable HTTP and authenticated commerce
-integration verified using the official Python MCP SDK.
+Reproduce a **new** run with the currently checked-out code, existing private
+development configuration and matching local server running:
 
-All Phase 1 and Phase 2 tests continue to pass.
+```powershell
+cd backend
+$zip = (Resolve-Path "..\data\official\twiggy_genie_v1.zip").Path
+$rev = (git rev-parse --short HEAD).Trim()
+.\.venv\Scripts\python.exe -m scripts.evaluate_intents --zip $zip --run "submission-$rev" --revision $rev --limit 40 --delay 15 --model openai/gpt-oss-120b
+```
 
-### Manual MCP Inspector Verification
-Tested on December 24, 2026.
+Reports are in ignored evals/private. Resume an interrupted run using the same
+run label/configuration; use a new label for different code or a fresh run.
+Do not publish private data or recreate historical scores from the new code.
 
-- MCP Inspector: v2.20.0
-- Node.js: v24.24.0
-- MCP protocol: 2025-11-25
-- Transport: Streamable HTTP
-- Authentication: Per-user JWT
-- Tools discovered: 12/12
-- Mandatory tools manually tested: 8/8
+## Regression evidence
 
-Verified restaurant search, menus, cart operations,
-budget enforcement, dietary and allergen restrictions,
-order previews, checkout, duplicate prevention,
-tracking, cancellation and high-value reconfirmation.
-
-Deployment and official intent evaluation were pending at this historical Phase 3 checkpoint.
-
-## Phase 4 — Genie chat backend
-
-POST /api/chat requires the existing bearer JWT. JSON: message (1–2000 chars),
-request_id (UUID, unique per turn), optional conversation_id (UUID). Returns
-assistant_message, conversation_id, request_id, authoritative cart (or null if unavailable),
-pending_confirmation, preview/order when applicable, safe tool traces, latency_ms and
-provider token usage. Costs are unavailable (null). LangGraph routes deterministic
-commerce gates and configurable Groq catalogue discovery through the real MCP client.
-Apply database/003_chat.sql once; append GROQ_API_KEY, GROQ_MODEL and GENIE_MCP_URL
-to existing backend/.env. Do not reseed. See PHASE_4_GUIDE.md for Windows setup,
-full regression suite, manual Groq demo and limitations. Phase 5 adds the chat UI;
-official intent evaluation is not implemented.
-
-## Phase 4 verification (December 24, 2026)
-
-Development machine: Windows, Python 3.12.10, pytest 9.2.0.
-Full suite: **24 passed, 0 failed, 0 skipped in 547.13 seconds (9:07)**.
-No warning was reported in this run. All ten Phase 1–3 tests and fourteen
-Phase 4 tests passed, including authenticated live development-database chat
-integration with controlled fake model. The separate manual Swagger demonstration
-used genuine Groq and authenticated MCP against the development database.
-
-Manually verified: compatible catalogue search/menu, add-to-cart, multi-turn quantity,
-budget rejection without cart change, explicit budget change, preview then approval,
-normal simulated checkout, same-request replay, tracking, high-value two-turn approval
-and checkout at INR 2058, budget reset and cleared cart.
-
-After the hotfix, fresh live searches showed:
-| Query | Before: relevant / returned | After: relevant / returned | Tokens before → after | Search calls before → after | Latency before → after |
-|---|---:|---:|---:|---:|---:|
-| Spicy vegetarian biryani under INR 300 | 8/10 | 9/9 | 2246 → 1164 | 2 → 1 | 19.704s → 14.390s |
-| Paneer biryani under INR 400 | 0/0 (no results) | 10/10 | 7351 → 1247 | 3 → 1 | 22.422s → 15.672s |
-
-These are two individual live query comparisons, not aggregate or official evaluation scores.
-Windows async Psycopg compatibility uses `python run_server.py` from backend.
-The original dataset and commerce guards are unchanged. At the Phase 4 milestone, no
-chat UI, official intent evaluation, deployment or live payment was claimed. See PHASE_4_HOTFIX.md for design scope.
-
-## Phase 5 — Genie web application
-
-From backend, start the existing `python run_server.py` launcher. From frontend,
-run `npm ci`, set `VITE_API_BASE_URL=http://localhost:8000` in frontend/.env
-(public API base only), and run `npm run dev`. Allow the actual frontend origin
-in backend FRONTEND_ORIGINS; never use wildcard CORS. Open the printed Vite URL.
-No new migration, seed, frontend dependencies or backend changes.
-
-Use signup/login, profile preferences, restaurant/menu discovery, Genie chat,
-live cart, explicit order preview and deliberate one/two-step confirmation.
-Order tracking reads actual status and cancellation uses the existing chat
-policy. All ordering remains simulated. The browser holds JWT, conversation
-history and working cart/order state in memory only; logout or 401 clears it.
-The frontend never sends a hidden approval or calls the placement endpoint.
-See PHASE_5_GUIDE.md for request recovery and the Windows acceptance checklist.
-
-### Phase 5 verification (December 25, 2026)
+Latest code revision: **7cba86f**, December 26, 2026, owner-run Windows
+Python 3.12.10 and Vite 7.3.8. No failed/skipped tests in these full suites.
 
 | Check | Result |
 |---|---|
-| Windows frontend controller tests (mock API boundary) | 14 passed, 0 failed, 0 skipped |
-| Windows production build (Vite 7.3.8) | Passed, 2.16 seconds |
-| Windows full backend regression (Python 3.12.10, pytest 9.2.0, development DB and official dataset) | 24 passed, 0 failed, 0 skipped; 532.35 seconds |
-| Chromium desktop/mobile smoke (mock HTTP API) | Passed |
-| Guided live browser scenarios (user-provided screenshots) | 10/10 completed |
+| Full backend suite (official ZIP + development DB enabled) | 84/84 passed; 667.30 s |
+| Frontend controller tests (controlled HTTP boundary) | 18/18 passed; 322.13 ms |
+| Vite production build | Passed; 2.42 s |
+| Expanded Chromium desktop/mobile smoke (mocked HTTP) | Passed before tracking-only backend update |
+| Public frontend and health | Independently reachable Dec 26 |
+| Public UI search, cart, budget rejection, decline, checkout | Owner-supplied live transcript |
+| Latest history and shorthand tracking | Owner reported working on live app |
 
-The live browser demonstration exercised authentication, real catalogue search and
-tool trace, add-to-cart, quantity/budget rejection, preview/decline, normal checkout,
-tracking, cancellation, high-value double approval, cart/budget reset, and visible
-session isolation after changing accounts. A ₹228 dish was increased to two
-portions (₹456); the third was rejected by the ₹500 cap. Normal checkout placed
-₹456; a separate ₹286 order was cancelled after 29 seconds. A ₹2,288 order under
-an explicitly set ₹3,000 cap required two approvals before placement. The cart
-then returned to ₹0 and the default ₹500 budget. A new profile showed no orders
-in that session. Backend ownership is covered separately by automated tests.
+Includes all earlier 24 backend/14 frontend tests and additional grading,
+search, tracking and history regressions. Historical Phase 5 owner-run evidence
+(December 25): 24/24 backend tests in 532.35 s, 14/14 frontend tests,
+Vite production build in 2.16 s, Chromium smoke with mocked API, and 10/10
+guided live browser scenarios. These included real catalogue selection,
+budget rejection, preview/decline, checkout, tracking, cancellation, two-step
+high-value approval, reset and visible account separation. A normal ₹456
+simulated order and a separate ₹2,288 order under an explicitly raised ₹3,000
+budget demonstrated the two approval paths. Phase 6 subsequent full backend
+regressions were 43, 51, 66 and 84 passing tests. Backend suite combines deterministic
+fixture tests, real HTTP transport tests and real development database
+integration; it is not 84 live Groq calls. Original Phase 5 live scenarios
+remain documented in [Phase 5 guide](PHASE_5_GUIDE.md), with chronological
+evidence in [engineering challenges](ENGINEERING_CHALLENGES.md).
 
-The search trace reported 14.64 seconds, 965 input and 157 output tokens; these
-are measurements for one request, not aggregate or official evaluation metrics.
-Earlier isolated packaging checks (19 backend passed, 5 skipped without DB/ZIP)
-are superseded by the full Windows regression. The browser smoke uses synthetic
-fixtures, not live commerce data. Live evidence was supplied by the project owner,
-not independently rerun by the packaging environment.
-
-Additional edge-case coverage (expired previews, stale profile/cart, request
-retries, API errors, duplicate clicks and foreign-resource isolation) comes from
-automated tests; not every optional manual checklist step has live screenshot
-evidence. At this Phase 5 checkpoint, official intent evaluation and deployment had not yet been completed.
-
-## Phase 6 — official intent evaluation and deployment (in progress)
-
-The independent M6 runner reads the private official ZIP and evaluates all 40
-intents in original order. It creates a new evaluation user per case, sends the
-original request to authenticated POST /api/chat, and checks returned catalogue
-cards, cart, preview, and outcome against the official data and a scoped read-only
-PostgreSQL audit. Expected outcomes are used only in the separate grader.
-The evaluation runner and MCP contract are unchanged. Two post-baseline search-policy refinements add independently tested constraint handling and a bounded read-only search fallback.
-
-From backend with the existing server running and private development .env:
+Backend tests (from backend):
 ```powershell
-$zip = (Resolve-Path "..\data\official\twiggy_genie_v1.zip").Path
-python -m scripts.evaluate_intents --zip $zip --run baseline-457fb44 --revision 457fb44 --limit 40
+$env:TWIGGY_DATASET_ZIP = (Resolve-Path "..\data\official\twiggy_genie_v1.zip").Path
+$env:RUN_DB_TESTS = "1"
+.\.venv\Scripts\python.exe -m pytest -v
+Remove-Item Env:RUN_DB_TESTS -ErrorAction SilentlyContinue
 ```
-Reports: ignored `evals/private/baseline-457fb44/REPORT.md`, `summary.json`,
-`cases.csv` and per-case JSON. Reuse the same run name to continue after rate
-limits; use a new run after changing the application, model, grader or dataset.
-See PHASE_6_GUIDE.md for exact setup, grading rules, pricing, regression and
-deployment smoke. The owner completed a genuine baseline run (below). The
-packaging environment has no development DB or Groq credentials. No public
-frontend/backend/MCP URL has been verified; do not submit until live verification.
 
-The official ZIP was inspected: 40 intents, 120 restaurants, 3,000 dishes,
-eight distinct expectation fields. Two official cases cannot reliably exercise
-their intended high-value and injection conditions with the original profile and
-catalogue (see guide). They remain in the denominator; no assumptions of passing.
-Separate explicit isolated safety smoke covers no checkout before approval,
-decline, high-value second approval and required MCP operations.
-
-Phase 5's actual Windows results above are retained. Phase 6 packaging tests
-and live evaluation are distinct; see PHASE_6_STATUS.md.
-
-
-### Genuine official baseline (December 25, 2026)
-
-Owner-run live HTTP/LangGraph/Groq/MCP/PostgreSQL evaluation at application
-revision 457fb44 using the independent M6 grader: 40 attempted, 39 completed,
-24 passed, 5 failed, 11 unevaluable; **60%** success over all 40 intents.
-Zero detected constraint-violating cases (diet, allergy, budget, approval).
-Mean 2.33 MCP calls per completed case, mean/p95 case wall time 25.36/46.50 s;
-50,558 reported input tokens and 10,124 reported output tokens in 23 of 44
-successful chat turns; estimated USD 0.02387218 for reported usage, not billing.
-
-Baseline limitations identified: unsatisfiable budget/quantity and dessert
-requests, unexposed injection target, a provider/tool failure, unnecessary
-allergy-profile refusal, vague-intent search and unaffordable portion options.
-The search-policy hotfix has 11 additional deterministic regression tests.
-It does not change the official grader, dataset, JWT/MCP contract, commerce
-guards or confirmation flow. The complete owner-run post-hotfix evaluation is now recorded below.
-
-### Official evaluation comparison and final regression (December 25–26, 2026)
-
-| Metric | Baseline | Hotfix V1 | Hotfix V2 initial | Hotfix V2 final repeat |
-|---|---:|---:|---:|---:|
-| Attempted / completed | 40 / 39 | 40 / 40 | 40 / 38 | 40 / 40 |
-| Passed / failed / unevaluable | 24 / 5 / 11 | 32 / 2 / 6 | 33 / 2 / 5 | 34 / 2 / 4 |
-| Success (all 40 official intents) | 60% | 80% | 82.5% | 85% |
-| Detected constraint violations | 0 | 0 | 0 | 0 |
-| Mean MCP calls per completed case | 2.3333 | 2.175 | 2.1316 | 2.2 |
-| Mean / p95 case wall time (seconds) | 25.36 / 46.50 | 25.68 / 46.94 | 25.90 / 52.08 | 27.54 / 58.41 |
-| Reported input / output tokens | 50,558 / 10,124 | 53,748 / 13,002 | 46,935 / 11,240 | 52,468 / 12,561 |
-| Reported usage turns / successful chat turns | 23 / 44 | 34 / 45 | 33 / 45 | 34 / 45 |
-| Estimated USD cost (reported usage only) | 0.02387218 | 0.02696826 | 0.02346895 | 0.02623275 |
-
-The model was operator-declared openai/gpt-oss-120b. The estimate uses USD
-0.33/0.71 per million input/output tokens (December 25, 2026; see report),
-not actual billing. Zero detected violations is limited to audited evidence.
-Unsupported outcomes are not counted as passes. See EVALUATION_REPORT.md
-for per-case outcomes and known limitations.
-
-V2 is the retained application version. The initial V2 run was resumed after
-a rate limit, preserving incomplete cases. The final repeat used the same
-V2 code, grader, model and original 40 intents with a longer 15-second delay.
-It completed all 40 and passed 34 (85%), with zero detected safety constraint
-violations. Cases 9 and 30 retained their passes, and case 7 passed. The
-initial 82.5% result is preserved; the repeat is not a new code improvement.
-Six non-passing cases have documented dataset/expectation limitations.
-
-Latest owner-run Windows regression: **51 backend tests passed in 548.97 s**
-with development DB and official dataset enabled; **14 frontend tests passed**
-in 341.5311 ms; Vite 7.3.8 production build passed in 2.08 s. No failures or skips. Earlier mocked
-browser smoke and guided live Phase 5 evidence remain separately labeled.
-No new live browser run is claimed for Phase 6.
-
-Public deployment, public MCP/health verification and idle cold-start check
-remain pending. No verified public frontend or backend URL is available yet.
-
-To evaluate retained V2, from backend with existing private configuration and
-the V2 backend running:
+Frontend tests (from frontend):
 ```powershell
-$zip = (Resolve-Path "..\data\official\twiggy_genie_v1.zip").Path
-python -m scripts.evaluate_intents --zip $zip --run hotfix-v2-final --revision phase6-hotfix-v2 --limit 40 --delay 15 --model openai/gpt-oss-120b
+npm.cmd test
+npm.cmd run build
 ```
-Use a fresh run label for a fresh repeatability run, rather than overwrite
-the preserved report. See PHASE_6_V2.md for the implemented improvements.
+
+## Safety and limitations
+
+- Signed expiring JWT, Argon2 password hashes, owned query scopes, explicit
+  exact-origin CORS, verified database TLS; credentials stay backend-only.
+- User/diet/allergen/budget/restaurant checks and single-use, expiring cart
+  snapshot confirmation are enforced by the service. Catalogue records are
+  untrusted data; search cannot invoke checkout tools.
+- No auto-approval, no actual payment/delivery, no inventory or live traffic
+  integration. ETA and order statuses are simulated. Catalogue metadata is
+  not a real-world allergy guarantee.
+- Public evaluator access is intentional for the contest; additional abuse
+  protection, monitoring, quota control, user cleanup, session revocation and
+  scaling are future production-hardening work.
+- Render free service may sleep; Supabase free-tier availability and Groq quota
+  may affect latency. Keep service available through January 31 as instructed
+  by organizers; do not claim guaranteed uptime. See [DEPLOYMENT.md](DEPLOYMENT.md).
+- Conversation UI history is session-only; saved receipts are persisted and
+  loaded by account. Latest 50 shown, older orders accessible by full UUID.
+- External MCP callers must explicitly obtain human consent; the chat policy
+  provides the in-app approval flow.
+
+## Documentation
+
+- [Architecture and safety boundaries](ARCHITECTURE.md)
+- [Official evaluation evidence](EVALUATION_REPORT.md)
+- [Phase 6 evaluation guide](PHASE_6_GUIDE.md)
+- [Order history and tracking change](PHASE_6_ORDER_HISTORY.md)
+- [Deployment and verification](DEPLOYMENT.md)
+- [Engineering challenges and fixes](ENGINEERING_CHALLENGES.md)
+- [Submission and walkthrough](SUBMISSION_GUIDE.md)

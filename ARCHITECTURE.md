@@ -1,7 +1,11 @@
 # Architecture
 
-React -> FastAPI -> private PostgreSQL schema (twiggy).
-Frontend never gets a database credential. The API alone accesses the DB.
+Latest code revision: 7cba86f (December 26, 2026). Browser → FastAPI →
+LangGraph → Groq (read-only discovery proposals) / authenticated MCP →
+commerce service → private PostgreSQL schema (twiggy). FastAPI also provides
+direct REST adapters and owned profile/chat reads. The browser never gets a
+database or provider credential. Public endpoints are listed in README.md;
+deployment settings and evidence are in DEPLOYMENT.md.
 
 ## Data
 users (UUID) stores authentication and a profile. Migration 002 adds optional
@@ -96,12 +100,13 @@ Cancellation is permitted only before PREPARING (less than 60 seconds), is termi
 and repeated cancellation returns the same cancelled order.
 Orders keep price and delivery details as snapshots. No actual delivery/payment.
 
-## Next phases and deployment
-MCP calls the same services; Genie reuses the MCP tools, not implement parallel guardrails.
-Add a least-privilege runtime database role, HTTPS, narrow production CORS,
-rate limits for signup/login/eval-token and commerce, connection pooling, monitoring,
-test-user/expired-confirmation cleanup and dependency pinning before deployment.
-Review token expiry, revocation/session handling and security against real deployment.
+## Deployment and production-hardening boundaries
+MCP calls the same services; Genie reuses MCP rather than duplicating guardrails.
+Deployed on Render HTTPS plus existing Supabase PostgreSQL. Owner configured
+restricted runtime role, verified TLS/session pooler and narrow CORS/hosts.
+Additional abuse controls for signup/login/eval-token and commerce, monitoring,
+test-user/expired-confirmation cleanup, revocation, resource quotas and scaling
+remain production-hardening work; see DEPLOYMENT.md.
 
 
 ## Phase 3 MCP adapter
@@ -149,8 +154,7 @@ Verified on December 24, 2026:
 - Order preview, replay prevention, tracking,
   cancellation and high-value reconfirmation verified.
 
-Production deployment and official AI intent evaluations
-remain pending. See PHASE_3_GUIDE.md.
+At this historical Phase 3 checkpoint production deployment and official intent evaluation were pending. See PHASE_3_GUIDE.md.
 ## Phase 4 — Genie conversational backend
 
 The POST /api/chat route uses existing JWT authentication. It reserves a durable
@@ -226,9 +230,7 @@ server-returned conversation ID. After network/5xx/409/429 uncertainty the
 original immutable body is retained for explicit same-ID retry, not automatic
 mutation replay. A successful retry also refreshes authoritative cart state.
 A user can inspect the actual cart and track known orders, then explicitly
-abandon uncertainty and start a fresh conversation. The existing API cannot
-list prior orders or recover unknown order IDs after a durable unfinished
-request; the UI warns about this rather than claiming no order exists.
+abandon uncertainty and start a fresh conversation. The original Phase 5 API lacked prior-order listing. The final revision adds authenticated history reconciliation as described below; uncertain mutations are never blindly replayed.
 
 The chat renders text safely and parses the deterministic catalogue reply into
 cards only when every result line matches its documented format. IDs shown in
@@ -245,9 +247,7 @@ clears local approval and starts a fresh conversation. The second high-value
 approval is a separate deliberate user turn. The browser never calls direct
 placement, preview or high-value REST endpoints and never fabricates success.
 Server-side authorization, expiry, profile version, snapshot checks and MCP
-commerce guards remain authoritative. There is no new migration, payment,
-delivery or official evaluation code. Message history and known order IDs
-last only for the current login, as no conversation/order listing API exists.
+commerce guards remain authoritative. Phase 5 added no migration, payment or delivery. Message history remains session-local; the final revision loads persisted orders by authenticated account.
 
 Verification (December 25, 2026): Windows frontend controller tests passed
 14/14 and Vite production build succeeded in 2.16 seconds. The full unchanged
@@ -286,8 +286,7 @@ output; uncertain chat retry reuses the original request body and identifier.
 The runner leaves isolated users in the database for later authorized cleanup;
 it does not delete shared records. Owner-run official evaluation results are documented in EVALUATION_REPORT.md. Deployment uses managed HTTPS and exact origin/host allowlists,
 verified TLS to a session-capable PostgreSQL endpoint, and server-only secrets.
-Production public release still requires verified URLs, credential configuration,
-live regression, quota monitoring and review of the known security limitations.
+The public frontend and backend health were independently checked on Dec 26. Earlier public MCP/chat smoke and latest owner-reported UI verification are recorded in README.md. Final public full smoke and controlled cold-start verification remain to be recorded.
 
 
 ### Post-baseline search-policy refinement
@@ -317,3 +316,35 @@ against returned dish metadata. Named restaurant-only requests do not
 silently broaden or reuse an unrelated previous selection. If multiple
 portions cannot fit the remaining cap, the agent asks for an alternative
 without changing the cart or budget. No write or approval path was changed.
+
+## Final search relevance and authenticated order history
+
+An explicit meat/fish-only request is treated as an additional exact
+`veg_type=nonveg` restriction rather than the broader nonveg profile
+compatibility rule. This is reapplied to returned candidates and selection;
+egg and veg are excluded from that explicit result. Mixed diet requests and
+general biryani requests retain their intended semantics. No matching dish
+does not trigger relaxation. No catalogue rows changed.
+
+`GET /api/orders` uses the verified JWT subject and two bounded user-scoped
+read queries; up to the latest 50 receipts, newest first. Current simulated
+status is derived from database time without updating rows in this listing.
+The existing order detail and cancellation paths remain unchanged. Response
+is private/no-store and contains existing public OrderView data, not
+credentials or another user's details. The existing user/placed_at index
+supports ordering. Newest order is selected by default; the selected active
+order continues polling. History errors are distinguishable from empty history.
+Refresh reconciles both cart and orders before uncertainty is abandoned.
+No new schema changes.
+
+The deterministic tracking router recognizes a full UUID with `Track`,
+`Track order`, or supported natural variants, with no LLM search. Status,
+total and estimated ETA are returned with structured receipt. Multiple or
+truncated IDs ask for the full ID rather than guessing a cached order.
+A mixed tracking/cancellation request requires clarification; cancellation
+remains separate and a shortened cancellation ID cannot silently use a cached
+order. MCP and service ownership checks remain authoritative.
+
+Latest owner-run regression: 84/84 backend, 18/18 frontend, production build
+successful at code revision 7cba86f. The 85% evaluation result belongs to the
+earlier V2 revision, not this release. See EVALUATION_REPORT.md.

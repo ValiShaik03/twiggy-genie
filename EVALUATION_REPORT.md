@@ -1,5 +1,14 @@
 # M6 official evaluation report — December 25–26, 2026
 
+## Release scope
+
+The measured final repeat was `hotfix-v2-final` on application revision label
+`phase6-hotfix-v2`, before later nonveg search and order-history/tracking
+updates. Code revision 7cba86f was regression-tested separately (84 backend,
+18 frontend, build passed); its official 40-intent evaluation was not rerun.
+Do not interpret the 85% result as organizer hidden-test performance or a new
+evaluation of commit 7cba86f.
+
 ## Evidence and reproducibility
 
 Source: owner-supplied complete Windows terminal reports, not an independent
