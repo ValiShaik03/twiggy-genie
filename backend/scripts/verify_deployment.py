@@ -25,6 +25,8 @@ async def check(base):
         print(f"Health passed ({time.monotonic()-start:.2f}s)",flush=True)
         await call("GET","/api/cart",expected=401)
         await call("GET","/api/cart",token="invalid",expected=401)
+        await call("GET","/api/orders",expected=401)
+        await call("GET","/api/orders",token="invalid",expected=401)
         for auth in ({},{"Authorization":"Bearer invalid"}):
             r=await http.post("/mcp",headers={"Accept":"application/json, text/event-stream",**auth},json={
                 "jsonrpc":"2.0","id":1,"method":"initialize","params":{
@@ -63,6 +65,18 @@ async def check(base):
         print("Mandatory MCP operations, replay rejection and cancellation passed",flush=True)
         second=await fresh(3000)
         await call("GET","/api/orders/"+oid,token=second,expected=404)
+        history=await call("GET","/api/orders",token=token)
+        assert [o["order_id"] for o in history]==[oid] and history[0]["status"]=="CANCELLED"
+        assert await call("GET","/api/orders",token=second)==[]
+        # Test shorthand in a new conversation, independent of remembered IDs.
+        def track_body():
+            return {"message":"Track "+oid,"request_id":str(uuid4())}
+        own=await call("POST","/api/chat",track_body(),token=token)
+        assert own["order"]["order_id"]==oid and own["order"]["status"]=="CANCELLED"
+        assert [t["name"] for t in own["tool_trace"]]==["view_cart","track_order"]
+        other=await call("POST","/api/chat",track_body(),token=second)
+        assert other["order"] is None and "not found" in other["assistant_message"].lower()
+        print("Saved history and shorthand tracking with cross-user isolation passed",flush=True)
         conversation=None
         async def chat(message):
             nonlocal conversation

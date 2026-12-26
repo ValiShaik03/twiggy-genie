@@ -270,17 +270,33 @@ async def interpret(s):
                 s["response"]="Your cart is empty. Search and select a dish first."
             else: await new_preview(s)
             return s
-        if re.search(r"\b(track|where is|status of|cancel)\b",t) and "order" in t:
-            ids=re.findall(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",t)
+        ids=re.findall(r"(?<![\w-])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\w-])",t)
+        explicit_track=bool(re.match(r"^(?:please |can you |could you )?track\b",t))
+        # A tracking verb plus a full UUID is sufficient; no catalogue search.
+        # Keep the existing explicit cancellation boundary separate.
+        order_action=bool(re.search(r"\b(track|where is|status of|cancel)\b",t) and "order" in t)
+        id_tracking=bool(ids and re.match(r"^(?:please )?(?:where is|status of)\b",t))
+        if explicit_track or order_action or id_tracking:
             known=m.get("orders",[])
-            oid=ids[0] if len(ids)==1 else known[0] if not ids and len(known)==1 else None
-            if not oid or ("cancel" in t and not re.match(r"^(?:please )?cancel (?:my |the |this )?order\b",t)):
-                s["response"]="Which order? Please provide the order ID."
+            cancellation=bool(re.search(r"\bcancel\b",t))
+            if cancellation and not re.match(r"^(?:please )?cancel (?:my |the |this )?order\b",t):
+                s["response"]="Please request tracking or cancellation separately."; return s
+            # Never interpret a malformed or shortened tracking ID as the
+            # last order, even if there is exactly one cached order.
+            implicit_track=bool(re.fullmatch(
+                r"(?:please |can you |could you )?(?:track|where is|status of)(?: (?:my |the |this )?order)?(?: please)?",t))
+            implicit_cancel=bool(re.fullmatch(r"(?:please )?cancel (?:my |the |this )?order(?: please)?",t))
+            use_known=implicit_cancel if cancellation else implicit_track
+            oid=ids[0] if len(ids)==1 else known[0] if not ids and len(known)==1 and use_known else None
+            if not oid:
+                s["response"]="Which order? Please provide the full order ID (UUID)."
                 return s
-            name="cancel_order" if "cancel" in t else "track_order"
+            name="cancel_order" if cancellation else "track_order"
             s["order"]=await invoke(s,name,{"order_id":oid})
             if oid not in known: m["orders"]=(known+[oid])[-10:]
             s["response"]=f"Order {s['order']['order_id']} — {s['order']['status']}."
+            if not cancellation:
+                s["response"]+=f" Total ₹{s['order']['total']}; estimated ETA {s['order']['eta_minutes']} min."
             return s
         # Exact explicit budget mutation only, not a search max_price.
         budget=re.fullmatch(r"(?:please )?(?:set|raise|increase|change|lower|reduce) (?:my |the |cart )?budget to\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)",t)

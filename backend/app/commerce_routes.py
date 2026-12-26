@@ -1,7 +1,7 @@
 """REST adapters; the next phase's MCP server will call the same services."""
 from typing import Annotated
 from uuid import UUID
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from .database import get_db
 from .security import get_current_user
@@ -70,6 +70,12 @@ def confirm_high_value(data: HighValueConfirmation,user=Depends(get_current_user
 @router.post("/orders/place",status_code=201,response_model=OrderView)
 def place_order(data: PlaceOrder,user=Depends(get_current_user),conn=Depends(get_db)):
     return finish(conn,svc.place_order(conn,user["id"],data.confirmation_id))
+
+
+@router.get("/orders",response_model=list[OrderView])
+def list_orders(response: Response,user=Depends(get_current_user),conn=Depends(get_db)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return svc.list_orders(conn,user["id"])
 
 
 @router.get("/orders/{order_id}",response_model=OrderView)

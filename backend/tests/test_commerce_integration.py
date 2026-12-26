@@ -51,6 +51,10 @@ def test_commerce_lifecycle_and_guardrails():
 
     try:
         a=user(); b=user()
+        assert client.get("/api/orders").status_code==401
+        assert client.get("/api/orders",headers={"Authorization":"Bearer invalid"}).status_code==401
+        assert call("GET","/orders",a)==[]
+        assert call("GET","/orders",b)==[]
         veg=candidate("r.is_open AND d.veg_type='veg' AND NOT ('peanut'=ANY(d.allergens)) AND d.price<1000")
         forbidden=candidate("r.is_open AND d.veg_type='nonveg'")
         egg=candidate("r.is_open AND d.veg_type='egg' AND NOT ('peanut'=ANY(d.allergens))")
@@ -154,6 +158,10 @@ def test_commerce_lifecycle_and_guardrails():
             with connect() as c:
                 c.execute("UPDATE twiggy.orders SET placed_at=clock_timestamp()-%s*interval '1 second' WHERE id=%s AND user_id=%s",
                           (seconds,oid,user_ids[0]))
+            history=call("GET","/orders",a)
+            assert len(history)==1 and history[0]["order_id"]==oid
+            assert history[0]["status"]==status
+            assert history[0]["items"]==order["items"]
             assert call("GET",f"/orders/{oid}",a)["status"]==status
             if status=="PREPARING":
                 call("POST",f"/orders/{oid}/cancel",a,expected=409)
@@ -163,6 +171,13 @@ def test_commerce_lifecycle_and_guardrails():
         second=order2["order_id"]
         assert call("POST",f"/orders/{second}/cancel",a)["status"]=="CANCELLED"
         assert call("GET",f"/orders/{second}",a)["status"]=="CANCELLED"
+        history_reply=client.get("/api/orders",headers=a)
+        assert history_reply.status_code==200
+        assert history_reply.headers["cache-control"]=="private, no-store"
+        history=history_reply.json()
+        assert [o["order_id"] for o in history]==[second,oid]
+        assert [o["status"] for o in history]==["CANCELLED","DELIVERED"]
+        assert call("GET","/orders",b)==[]
 
         with connect() as c:
             assert c.execute("SELECT count(*) AS n FROM twiggy.orders WHERE confirmation_id=%s",(hid,)).fetchone()["n"]==1

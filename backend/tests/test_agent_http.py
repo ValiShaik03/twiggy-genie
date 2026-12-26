@@ -57,6 +57,16 @@ def test_agent_chat_http(live_server,monkeypatch):
             placed=await ok(a,"yes",cid)
             assert placed["order"]["status"]=="PLACED"
             assert (await ok(a,"where is my order",cid))["order"]["order_id"]==placed["order"]["order_id"]
+            oid=placed["order"]["order_id"]
+            # A fresh conversation needs no prior order memory.
+            shorthand=await ok(a,"Track "+oid)
+            assert shorthand["order"]["order_id"]==oid
+            assert [t["name"] for t in shorthand["tool_trace"]]==["view_cart","track_order"]
+            forbidden=await ok(b,"Track "+oid)
+            assert forbidden["order"] is None
+            assert "not found" in forbidden["assistant_message"].lower()
+            assert any(t["name"]=="track_order" and not t["ok"] for t in forbidden["tool_trace"])
+
             assert not (await ok(a,"yes",cid))["order"]
     try: asyncio.run(run())
     finally:

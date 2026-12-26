@@ -13,6 +13,7 @@ function fixture(handler=async body=>reply(body,makeCart())){
     requests.push({path,method,body});
     if(path==="/api/chat")return handler(body);
     if(path==="/api/cart")return cart;
+    if(path==="/api/orders")return [];
     if(path==="/api/profile")return {...profile,...body};
     throw new Error("unexpected path");
   }});
@@ -94,4 +95,55 @@ test("422 input rejection and 404 conversation reset do not silently retry",asyn
 test("profile failure requires reconciliation, and 429 retains exact retry",async()=>{
   const f=fixture(async()=>{throw new ApiError(429,"Rate limited");});await f.session.send("cart");assert.ok(f.session.getSnapshot().retry);
   assert.equal(await f.session.saveProfile({budget:100}),false);
+});
+
+const savedOrder=(id,status="DELIVERED")=>({order_id:id,status,items:[],total:"228.00"});
+test("login refresh automatically retrieves only the authenticated account's saved orders",async()=>{
+  const orders=[savedOrder("recent"),savedOrder("older","CANCELLED")];
+  const calls=[];
+  const makeSession=(token)=>createSession({profile,token,onExpired:()=>{},api:async(path,method,body,auth)=>{
+    calls.push([path,method,auth]);
+    if(path==="/api/cart")return makeCart();
+    if(path==="/api/orders")return auth==="owner"?orders:[];
+    throw new Error("unexpected path");
+  }});
+  const first=makeSession("owner");await first.refresh();
+  assert.deepEqual(first.getSnapshot().orders,orders);
+  assert.equal(first.getSnapshot().selectedOrder,"recent");
+  first.selectOrder("older");await first.refreshOrders();
+  assert.equal(first.getSnapshot().selectedOrder,"older");
+  first.dispose();assert.deepEqual(first.getSnapshot().orders,[]);
+  const second=makeSession("other");await second.refresh();
+  assert.deepEqual(second.getSnapshot().orders,[]);
+  assert.equal(second.getSnapshot().ordersLoaded,true);
+  assert.ok(calls.every(([,method])=>method==="GET"));
+});
+test("history error does not pretend there are no orders; retry succeeds",async()=>{
+  let fail=true;
+  const session=createSession({profile,token:"test",onExpired:()=>{},api:async path=>{
+    if(path==="/api/cart")return makeCart();
+    if(fail)throw new ApiError(503,"Unavailable");
+    return [savedOrder("saved")];
+  }});
+  assert.equal(await session.refresh(),false);
+  assert.equal(session.getSnapshot().cartStale,false);
+  assert.equal(session.getSnapshot().ordersLoaded,false);
+  assert.ok(session.getSnapshot().ordersError);
+  fail=false;assert.equal(await session.refreshOrders(),true);
+  assert.equal(session.getSnapshot().selectedOrder,"saved");
+  assert.equal(session.getSnapshot().ordersError,"");
+});
+test("late history cannot publish after logout",async()=>{
+  let resolve;
+  const session=createSession({profile,token:"owner",onExpired:()=>{},api:()=>new Promise(r=>resolve=r)});
+  const pending=session.refreshOrders();session.dispose();resolve([savedOrder("private")]);
+  assert.equal(await pending,false);
+  assert.deepEqual(session.getSnapshot().orders,[]);
+});
+test("history 401 ends the current session",async()=>{
+  let expired=0;
+  const session=createSession({profile,token:"test",onExpired:()=>expired++,api:async()=>{throw new ApiError(401,"Expired");}});
+  assert.equal(await session.refreshOrders(),false);
+  assert.equal(expired,1);
+  assert.deepEqual(session.getSnapshot().orders,[]);
 });

@@ -73,6 +73,8 @@ class MockAPI:
                 "min_price":"286.00","matched_dishes":1,"eta_minutes":31,"sample_dishes":[DISH]}]});return
         if path=="restaurants/R001/menu":
             out({"restaurant_id":"R001","name":"Fixture Kitchen","is_open":True,"page":1,"page_size":8,"total":1,"dishes":[DISH],"warnings":[]});return
+        if path=="orders":
+            out(list(reversed(list(self.orders.values())))[:50]);return
         if path.startswith("orders/"):
             out(self.orders[path.split("/")[-1]]);return
         if path!="chat":out({"detail":"Unexpected test route"},404);return
@@ -187,6 +189,13 @@ def run():
         page.get_by_role("button",name="Confirm high-value total").click()
         expect(page.locator(".receipt .pill")).to_have_text("PLACED")
         assert len(mock.orders)==2
+        # Same account: no manual tracking message needed after logging in again.
+        calls_before=len(mock.calls)
+        page.get_by_role("button",name="Log out").click()
+        login()
+        expect(page.locator(".receipt .pill")).to_have_text("PLACED")
+        expect(page.locator(".orders-panel select option")).to_have_count(2)
+        assert len(mock.calls)==calls_before
         mock.fail_next=True
         send("add D0001")
         expect(page.get_by_role("button",name="Retry same request")).to_be_visible()
@@ -218,14 +227,16 @@ def run():
         mock.expire_next=True
         send("show cart")
         expect(page.get_by_text("Your session expired. Please log in again.")).to_be_visible()
-        mock.quantity=0;mock.revision=0;mock.budget=500;mock.profile={**PROFILE,"email":"other@example.invalid"}
+        mock.quantity=0;mock.revision=0;mock.budget=500;mock.profile={**PROFILE,"email":"other@example.invalid"};mock.orders={}
         login()
         expect(page.get_by_role("heading",name="What are you craving?")).to_be_visible()
+        page.get_by_role("button",name="Cart",exact=False).first.click()
+        expect(page.get_by_text("No orders yet",exact=True)).to_be_visible()
         expect(page.get_by_text("Simulated order",exact=True)).to_have_count(0)
         page.get_by_role("button",name="Log out").click()
         expect(page.get_by_role("heading",name="Welcome back")).to_be_visible()
         assert not errors, errors
         browser.close()
-        print("PASS: Chromium mocked API journey (desktop/mobile, catalogue, cart, budget, refusal, normal/high-value approval, cancellation, retry, null cart, profile, expiry, isolation).")
+        print("PASS: Chromium mocked API journey (desktop/mobile, catalogue, cart, budget, refusal, normal/high-value approval, cancellation, retry, null cart, profile, expiry, automatic saved order history, isolation).")
 if __name__=="__main__":
     run()

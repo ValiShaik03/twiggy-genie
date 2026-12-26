@@ -357,11 +357,12 @@ def place_order(conn,user_id: UUID,confirmation_id: UUID):
     return order_view(conn,order)
 
 
-def order_view(conn,order):
-    items = conn.execute(
-        """SELECT dish_id,restaurant_id,dish_name,restaurant_name,quantity,unit_price
-           FROM twiggy.order_items WHERE order_id=%s ORDER BY dish_id""",(order["id"],),
-    ).fetchall()
+def order_view(conn,order,items=None):
+    if items is None:
+        items = conn.execute(
+            """SELECT dish_id,restaurant_id,dish_name,restaurant_name,quantity,unit_price
+               FROM twiggy.order_items WHERE order_id=%s ORDER BY dish_id""",(order["id"],),
+        ).fetchall()
     return {"order_id":order["id"],"status":order["status"],"total":order["total"],
             "eta_minutes":order["eta_minutes"],"placed_at":order["placed_at"],
             "cancelled_at":order["cancelled_at"],"items":items}
@@ -376,13 +377,41 @@ def locked_order(conn,user_id,order_id):
     return order
 
 
-def current_status(conn,order):
+def current_status(conn,order,now=None):
     if order["status"] == "CANCELLED":
         return "CANCELLED"
-    now = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
+    if now is None:
+        now = conn.execute("SELECT clock_timestamp() AS now").fetchone()["now"]
     status = simulated_status((now-order["placed_at"]).total_seconds())
     states = ["PLACED","ACCEPTED","PREPARING","OUT_FOR_DELIVERY","DELIVERED"]
     return states[max(states.index(status),states.index(order["status"]))]
+
+
+def list_orders(conn,user_id: UUID):
+    """Latest 50 receipts for the authenticated user; no checkout or DB writes."""
+    orders = conn.execute(
+        """SELECT id,status,total,eta_minutes,placed_at,cancelled_at,
+                  clock_timestamp() AS history_now
+           FROM twiggy.orders WHERE user_id=%s
+           ORDER BY placed_at DESC,id DESC LIMIT 50""",(user_id,),
+    ).fetchall()
+    if not orders:
+        return []
+    items_by_order = {order["id"]: [] for order in orders}
+    rows = conn.execute(
+        """SELECT i.order_id,i.dish_id,i.restaurant_id,i.dish_name,
+                  i.restaurant_name,i.quantity,i.unit_price
+           FROM twiggy.order_items i JOIN twiggy.orders o ON o.id=i.order_id
+           WHERE o.user_id=%s AND i.order_id=ANY(%s)
+           ORDER BY i.order_id,i.dish_id""",(user_id,list(items_by_order)),
+    ).fetchall()
+    for row in rows:
+        items_by_order[row["order_id"]].append(row)
+    return [
+        order_view(conn,{**order,"status":current_status(conn,order,order["history_now"])},
+                   items_by_order[order["id"]])
+        for order in orders
+    ]
 
 
 def track_order(conn,user_id: UUID,order_id: UUID):

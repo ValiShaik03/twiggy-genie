@@ -42,7 +42,7 @@ export function profilePayload(form) {
 }
 export function createSession({api,token,profile,onExpired,uuid=()=>crypto.randomUUID()}) {
   let state={profile,cart:null,cartStale:true,conversationId:null,messages:[],pending:"none",
-    preview:null,orders:[],selectedOrder:null,busy:false,error:"",retry:null,reconciled:false,profileUncertain:false};
+    preview:null,orders:[],selectedOrder:null,ordersLoaded:false,ordersLoading:false,ordersError:"",busy:false,error:"",retry:null,reconciled:false,profileUncertain:false};
   let alive=true, locked=false, tracking=false, trackingVersion=0;
   const listeners=new Set();
   const patch=update=>{if(!alive)return;state={...state,...update};listeners.forEach(fn=>fn());};
@@ -52,12 +52,13 @@ export function createSession({api,token,profile,onExpired,uuid=()=>crypto.rando
   };
   const clearApproval=()=>({pending:"none",preview:null});
   const handle=error=>{
+    if(!alive)return;
     if(error.status===401){dispose();onExpired();return;}
     patch({error:error.message || "Request failed."});
   };
   function dispose(){
     alive=false;token="";profile=null;listeners.clear();
-    state={profile:{city:"",diet:"",allergens:[],budget:0},cart:null,cartStale:true,conversationId:null,messages:[],pending:"none",preview:null,orders:[],selectedOrder:null,busy:false,error:"",retry:null,reconciled:false,profileUncertain:false};
+    state={profile:{city:"",diet:"",allergens:[],budget:0},cart:null,cartStale:true,conversationId:null,messages:[],pending:"none",preview:null,orders:[],selectedOrder:null,ordersLoaded:false,ordersLoading:false,ordersError:"",busy:false,error:"",retry:null,reconciled:false,profileUncertain:false};
   }
   function start(){
     if(!alive || locked)return false;
@@ -75,19 +76,42 @@ export function createSession({api,token,profile,onExpired,uuid=()=>crypto.rando
     if(!alive || !order?.order_id)return;
     patch({orders:[order,...state.orders.filter(o=>o.order_id!==order.order_id)],selectedOrder:order.order_id});
   }
+  async function readOrders(){
+    if(!alive)return false;
+    patch({ordersLoading:true,ordersError:""});
+    try{
+      const orders=await call("/api/orders");
+      if(!alive)return false;
+      if(!Array.isArray(orders)||orders.some(o=>!o?.order_id||!Array.isArray(o.items)))throw new Error("Invalid order history.");
+      patch({orders,ordersLoaded:true,selectedOrder:orders.some(o=>o.order_id===state.selectedOrder)?state.selectedOrder:orders[0]?.order_id??null});
+      return true;
+    }catch(e){
+      if(alive&&e.status===401)handle(e);
+      else patch({ordersError:"Could not load order history. Try refreshing."});
+      return false;
+    }finally{patch({ordersLoading:false});}
+  }
+  async function refreshOrders(){
+    if(!start())return false;
+    try{return await readOrders();}finally{finish();}
+  }
   async function refresh(){
     if(!start())return false;
     try{
-      if(state.profileUncertain){
-        const profile=await call("/api/profile");
-        patch({profile,profileUncertain:false,...clearApproval()});
-      }
-      await readCart();
+      let cartOk=false;
+      try{
+        if(state.profileUncertain){
+          const profile=await call("/api/profile");
+          patch({profile,profileUncertain:false,...clearApproval()});
+        }
+        await readCart();
+        cartOk=alive;
+      }catch(e){patch({cartStale:true,...clearApproval()});handle(e);}
+      const ordersOk=await readOrders();
       if(!alive)return false;
-      if(state.retry)patch({reconciled:true});
-      return true;
-    }catch(e){patch({cartStale:true,...clearApproval()});handle(e);return false;}
-    finally{finish();}
+      if(state.retry)patch({reconciled:cartOk&&ordersOk});
+      return cartOk&&ordersOk;
+    }finally{finish();}
   }
   async function execute(body, retrying=false){
     if(!start())return false;
@@ -171,5 +195,5 @@ export function createSession({api,token,profile,onExpired,uuid=()=>crypto.rando
     try{return await call(path);}catch(e){if(alive && e.status===401)handle(e);throw e;}
   }
   return {getSnapshot:()=>state,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},
-    dispose,refresh,send,retry,resumeAfterInspection,saveProfile,track,selectOrder,browse};
+    dispose,refresh,refreshOrders,send,retry,resumeAfterInspection,saveProfile,track,selectOrder,browse};
 }
