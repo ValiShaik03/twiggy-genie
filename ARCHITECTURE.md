@@ -286,8 +286,17 @@ output; uncertain chat retry reuses the original request body and identifier.
 The runner leaves isolated users in the database for later authorized cleanup;
 it does not delete shared records. Owner-run official evaluation results are documented in EVALUATION_REPORT.md. Deployment uses managed HTTPS and exact origin/host allowlists,
 verified TLS to a session-capable PostgreSQL endpoint, and server-only secrets.
-The public frontend and backend health were independently checked on Dec 26. Earlier public MCP/chat smoke and latest owner-reported UI verification are recorded in README.md. Final public full smoke and controlled cold-start verification remain to be recorded.
+The public frontend and backend health were independently checked on Dec 26. The owner-run expanded public smoke on 7cba86f passed on retry, including real Groq, mandatory MCP operations, replay rejection, cancellation, history/tracking isolation and high-value approval. See README.md and DEPLOYMENT.md for evidence and the initial incomplete attempt. Controlled cold-start verification remains pending.
 
+
+### Frontend readiness boundary
+
+The anonymous login screen probes the actual database-backed health endpoint
+before enabling login or signup. Probes are bounded to 90 seconds, each
+request is abortable, and successful readiness is rechecked before credential
+submission when older than 30 seconds. Only health GETs are retried; auth POSTs
+and commerce operations are never automatically retried by this mechanism.
+No credentials are sent in health requests and no continuous keep-alive runs.
 
 ### Post-baseline search-policy refinement
 

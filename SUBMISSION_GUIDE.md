@@ -23,8 +23,9 @@ Built with React, FastAPI and Supabase PostgreSQL; measured 34/40 official inten
 - [x] All 40 official intents attempted and completed in final earlier V2 run.
 - [x] 84 backend tests (DB/ZIP enabled), 18 frontend tests, build passed.
 - [x] Earlier public MCP smoke passed; owner confirmed latest UI improvements.
-- [ ] Run expanded public smoke against final deployment; record actual result.
-- [ ] Check cold-start behavior following genuine idle; monitor quotas.
+- [x] Expanded public smoke passed on retry (7cba86f); evidence recorded in DEPLOYMENT.md.
+- [x] Local frontend readiness patch: 23/23 tests, Vite build and mocked Chromium journey passed.
+- [ ] Deploy the readiness patch and check cold-start behavior following genuine idle; monitor quotas.
 - [ ] Review final README, evaluation report, architecture and challenge log; push documentation-only commit before submission.
 - [ ] Confirm no secrets, private dataset, private reports, cert or build output in Git.
 - [ ] Sign in to the India AI Open portal; compare actual form fields and deadline to official communications. Submit manually when ready.
@@ -42,41 +43,13 @@ submission, with 48 hours to complete it; actual invitation controls.
 The submission email link redirects to the public landing page requiring
 login. Exact authenticated form fields were not inspected; no submission made.
 
-## Apply and publish these final documentation files (PowerShell)
+## Publish the final frontend readiness patch
 
-From any directory, extract to the repository root only. This ZIP contains
-documentation only, not source code changes or private data. Do not rerun
-migrations or seed. Finish prior expanded smoke and idle-check evidence first;
-send the measured result for an accurate README update if needed.
-
-```powershell
-Set-Location "$HOME\Downloads\Twiggy_Genie_Phase_1\twiggy-genie"
-Expand-Archive -Path "$HOME\Downloads\Twiggy_Genie_Final_Submission_Docs.zip" -DestinationPath . -Force
-git status --short
-git add README.md ARCHITECTURE.md EVALUATION_REPORT.md DEPLOYMENT.md ENGINEERING_CHALLENGES.md SUBMISSION_GUIDE.md
-git --no-pager diff --cached --name-only
-git --no-pager diff --cached --check
-git grep --cached -l -I -E 'gsk_[A-Za-z0-9]{20,}|postgres(ql)?://[^[:space:]]+:[^[:space:]]+@|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.'
-git ls-files -- backend/.env frontend/.env backend/supabase.cer data/official/twiggy_genie_v1.zip evals/private frontend/node_modules frontend/dist
-git check-ignore -v --no-index backend/.env frontend/.env backend/supabase.cer data/official/twiggy_genie_v1.zip evals/private/hotfix-v2-final/REPORT.md frontend/node_modules frontend/dist
-```
-
-The staged list should show just these six documentation files; whitespace,
-secret-pattern scan and tracked private-file check should be empty, with
-ignore rules for private paths. A regex scan is not exhaustive. Resolve
-unexpected files before committing. No change is needed to the evaluator or DB.
-
-```powershell
-git commit -m "Finalize Twiggy Genie deployment and evaluation documentation"
-git push origin main
-git status
-git log -1 --oneline
-```
-
-If Render auto-redeploys for a docs-only commit, wait for both services to
-be Live; verify public health and frontend again. Confirm public GitHub README
-shows correct URLs and results. Don't claim any unrecorded smoke succeeded.
-Do not submit automatically.
+The documentation was previously pushed at cf8fc6b. The later frontend-only
+patch and corrected smoke evidence are provided in PHASE_6_COLD_START.md.
+Follow that guide rather than re-extracting an older documentation archive.
+After deploying, verify the public login and backend health. Do not submit
+automatically or make further code changes after submission unless allowed.
 
 ## 3–5 minute demo
 

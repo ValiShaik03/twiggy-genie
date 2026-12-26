@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "./api.js";
+import { waitForBackend } from "./readiness.js";
 import { CITIES, DIETS, createSession, money, remaining, profilePayload, validPreview, TERMINAL } from "./session.js";
 
 const initial = {email:"",password:"",city:"Hyderabad",address:"",diet:"veg",allergens:"",budget:500};
@@ -18,17 +19,48 @@ function ProfileFields({form,change,disabled}){
 }
 function Auth({onLogin,notice}){
   const [mode,setMode]=useState("login"),[form,setForm]=useState(initial),[busy,setBusy]=useState(false),[error,setError]=useState("");
-  const locked=useRef(false);
+  const locked=useRef(false), healthController=useRef(null), readyAt=useRef(0);
+  const [readiness,setReadiness]=useState("checking"),[checkVersion,setCheckVersion]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    healthController.current=controller;
+    setReadiness("checking");
+    waitForBackend({signal:controller.signal}).then(ready=>{
+      if(controller.signal.aborted)return;
+      readyAt.current=ready?Date.now():0;
+      setReadiness(ready?"ready":"unavailable");
+    });
+    return()=>{controller.abort();healthController.current?.abort();};
+  },[checkVersion]);
   function change(e){setForm(old=>({...old,[e.target.name]:e.target.value}));}
   async function submit(e){
-    e.preventDefault();if(locked.current)return;locked.current=true;setError("");setBusy(true);
+    e.preventDefault();if(locked.current||readiness!=="ready")return;locked.current=true;setError("");setBusy(true);
+    let authSent=false;
     try{
+      // Recheck if the user has left the form open. Never retry a POST automatically.
+      if(Date.now()-readyAt.current>30000){
+        const controller=new AbortController();
+        healthController.current=controller;
+        setReadiness("checking");
+        const ready=await waitForBackend({signal:controller.signal});
+        if(controller.signal.aborted)return;
+        readyAt.current=ready?Date.now():0;
+        setReadiness(ready?"ready":"unavailable");
+        if(!ready)return;
+      }
       const credentials={email:form.email,password:form.password};
+      authSent=true;
       const result=await api("/api/auth/"+mode,"POST",mode==="signup"?{...credentials,...profilePayload(form)}:credentials);
       const profile=await api("/api/profile","GET",undefined,result.token);
       onLogin(result.token,profile);
-    }catch(e){setError(e.message);}
-    finally{locked.current=false;setBusy(false);setForm(f=>({...f,password:""}));}
+    }catch(e){
+      if(e.status===0||e.status>=500){
+        setError("Could not finish "+(mode==="signup"?"account creation. If your account was created, try logging in instead.":"login. Please try again.")+" Check the connection and try manually.");
+        readyAt.current=0;
+        setReadiness("unavailable");
+      }else setError(e.message);
+    }
+    finally{locked.current=false;setBusy(false);if(authSent)setForm(f=>({...f,password:""}));}
   }
   return <main className="auth-shell"><header className="auth-header"><Brand/><span className="simulation"><span/> Simulated orders only</span></header>
     <div className="auth-grid"><section className="intro">
@@ -41,8 +73,10 @@ function Auth({onLogin,notice}){
         <label>Email<input name="email" type="email" value={form.email} onChange={change} required autoComplete="email" disabled={busy}/></label>
         <label>Password<input name="password" type="password" value={form.password} onChange={change} minLength={mode==="signup"?10:1} maxLength={128} autoComplete={mode==="signup"?"new-password":"current-password"} required disabled={busy}/></label>
         {mode==="signup"&&<ProfileFields form={form} change={change} disabled={busy}/>}
+        {readiness==="checking"&&<p className="notice" role="status">Connecting to Genie. If the server is waking up, this can take up to 90 seconds.</p>}
+        {readiness==="unavailable"&&<div className="notice"><p role="status">Genie is not reachable yet. Check your connection and retry.</p><button type="button" className="secondary" disabled={busy} onClick={()=>{setError("");setCheckVersion(v=>v+1);setReadiness("checking");}}>Retry connection</button></div>}
         {error&&<p role="alert" className="error">{error}</p>}
-        <button className="primary wide" disabled={busy}>{busy?"Please wait…":mode==="login"?"Log in":"Create account"} <Icon name="arrow" size={17}/></button>
+        <button className="primary wide" disabled={busy||readiness!=="ready"}>{busy?"Please wait…":mode==="login"?"Log in":"Create account"} <Icon name="arrow" size={17}/></button>
       </form>
       <button className="text-button" disabled={busy} onClick={()=>{setMode(mode==="login"?"signup":"login");setError("");setForm(f=>({...f,password:""}));}}>{mode==="login"?"New here? Create an account":"Already registered? Log in"}</button>
     </section></div></main>;

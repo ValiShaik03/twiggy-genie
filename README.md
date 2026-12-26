@@ -21,11 +21,20 @@ payments or deliveries are involved.
 The public login screen and backend health response (ok, connected) were
 independently checked on December 26, 2026. The repository was confirmed
 public. The owner reported successful live use of the latest order-history and
-tracking changes. The earlier public deployment smoke discovered all 12 MCP
-tools and passed required commerce operations, replay rejection, cancellation,
-real Groq chat, decline and separate high-value checkout. A fresh full public
-smoke against the final code revision and a controlled idle/cold-start check
-remain to be recorded; see [deployment runbook](DEPLOYMENT.md).
+tracking changes. The expanded public deployment smoke on code revision
+7cba86f passed on retry: health (1.50 s), all 12 MCP tools, mandatory
+commerce operations, replay rejection, cancellation, saved history,
+shorthand tracking, cross-user isolation, real Groq chat, decline and separate
+high-value approval and checkout. The first attempt stopped with an
+AssertionError of unconfirmed cause. Controlled idle/cold-start verification
+remains pending; see [deployment runbook](DEPLOYMENT.md).
+
+The subsequent frontend-only readiness improvement checks the actual health
+endpoint before login/signup, shows a startup message, and stops after a bounded
+90-second connection attempt. It never retries login, signup or checkout itself.
+Local regression: 23/23 frontend tests and production build passed, plus the
+Chromium mocked-API journey with two startup failures. The new frontend's live
+idle-start behavior still requires verification. See [cold-start guide](PHASE_6_COLD_START.md).
 
 ## What it does
 
@@ -203,7 +212,7 @@ Do not publish private data or recreate historical scores from the new code.
 
 ## Regression evidence
 
-Latest code revision: **7cba86f**, December 26, 2026, owner-run Windows
+Backend and earlier frontend evidence at **7cba86f**, December 26, 2026, owner-run Windows
 Python 3.12.10 and Vite 7.3.8. No failed/skipped tests in these full suites.
 
 | Check | Result |
@@ -215,6 +224,7 @@ Python 3.12.10 and Vite 7.3.8. No failed/skipped tests in these full suites.
 | Public frontend and health | Independently reachable Dec 26 |
 | Public UI search, cart, budget rejection, decline, checkout | Owner-supplied live transcript |
 | Latest history and shorthand tracking | Owner reported working on live app |
+| Expanded public deployment smoke (7cba86f) | Passed on retry; all 12 tools, real Groq and cross-user history/tracking |
 
 Includes all earlier 24 backend/14 frontend tests and additional grading,
 search, tracking and history regressions. Historical Phase 5 owner-run evidence

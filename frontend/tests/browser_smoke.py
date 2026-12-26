@@ -37,6 +37,9 @@ class MockAPI:
         self.expire_next=False
         self.null_next=False
         self.expired_preview=False
+        self.health_failures=2
+        self.health_calls=0
+        self.auth_calls=0
     def cart(self):
         return {"cart_id":self.cart_id,"revision":self.revision,"budget_limit":str(self.budget),
                 "budget_source":"profile_default" if self.budget==500 else "explicit_cart_limit",
@@ -55,7 +58,15 @@ class MockAPI:
             out({});return
         if self.expire_next and path=="chat":
             self.expire_next=False;out({"detail":"Invalid or expired credentials"},401);return
+        if path=="health":
+            self.health_calls+=1
+            if self.health_failures:
+                self.health_failures-=1
+                out({"detail":"Service starting"},503);return
+            out({"status":"ok","database":"connected"});return
         if path.startswith("auth/"):
+            self.auth_calls+=1
+            assert self.health_failures==0, "auth sent before backend ready"
             if path=="auth/signup":
                 values=req.post_data_json
                 assert values["diet"]=="veg" and values["allergens"]==["peanut"] and values["budget"]==500
@@ -145,6 +156,11 @@ def run():
             page.get_by_label("Message Genie").fill(text)
             page.get_by_role("button",name="Send message").click()
             expect(page.get_by_role("status").filter(has_text="Genie is working")).to_have_count(0,timeout=10000)
+        expect(page.get_by_role("status").filter(has_text="Connecting to Genie")).to_be_visible()
+        expect(page.get_by_role("button",name="Log in",exact=True)).to_be_disabled()
+        assert mock.auth_calls==0
+        expect(page.get_by_role("button",name="Log in",exact=True)).to_be_enabled(timeout=15000)
+        assert mock.health_calls>=3 and mock.auth_calls==0
         page.get_by_role("button",name="New here? Create an account").click()
         page.get_by_label("Email",exact=True).fill("fixture@example.invalid")
         page.get_by_label("Password",exact=True).fill("fixture-password")

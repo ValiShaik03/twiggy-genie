@@ -10,11 +10,11 @@
 
 The frontend login screen and backend health JSON (status ok, database
 connected) were independently opened on December 26. The owner reported live
-history/tracking working after the update. Earlier owner-run public smoke
-passed health, all 12 MCP tool discovery, mandatory MCP operations, replay,
-cancellation and actual Groq chat/decline/high-value checkout. The expanded
-smoke and after-idle check on the final revision are still to be recorded.
-Latest code commit: 7cba86f. The documentation-only commit will follow.
+history/tracking working after the update. The expanded owner-run public smoke
+passed on retry on December 26, including all 12 MCP tools, actual Groq chat,
+history, shorthand tracking and cross-user isolation. The controlled
+after-idle check remains pending.
+Backend smoke revision: 7cba86f. Documentation commit: cf8fc6b. The later frontend-only readiness patch is described in PHASE_6_COLD_START.md.
 
 ## Existing Render services (no new migration or reseed)
 
@@ -82,12 +82,21 @@ Set-Location "$HOME\Downloads\Twiggy_Genie_Phase_1\twiggy-genie\backend"
 .\.venv\Scripts\python.exe -m scripts.verify_deployment --base-url https://twiggy-genie-backend-ee2n.onrender.com --approve-simulated-test-orders
 ```
 
-Expected (not a claim of a new run): successful health; discovery of 12 tools;
-mandatory operations, replay and cancellation; saved history and shorthand
-tracking with cross-user isolation; real Groq chat, decline and separate
-high-value approval and checkout. If a rate limit or failure occurs, retain
-the actual result, check logs privately, and retry only after resolving it.
-Do not claim a failed or incomplete smoke passed.
+Actual owner-provided result on December 26, 2026 (code revision 7cba86f):
+
+```text
+Health passed (1.50s)
+All 12 MCP tools discovered
+Mandatory MCP operations, replay rejection and cancellation passed
+Saved history and shorthand tracking with cross-user isolation passed
+Real Groq chat, decline, separate high-value approval and checkout passed
+```
+
+The first attempt stopped with "Smoke incomplete/failed: AssertionError".
+The exact cause is unconfirmed. The subsequent identical command completed
+successfully; this is not evidence of a controlled cold start. No new
+official 40-intent evaluation is implied. If future failures occur, retain
+the actual result and inspect logs privately.
 
 Public UI: hard refresh; log in to the existing test account, confirm saved
 orders appear without message; type Track followed by full UUID; try a short
@@ -106,6 +115,13 @@ cold-start test if the service did not actually sleep. Do not add artificial
 keep-alive traffic to evade provider limits. Keep the app available through
 January 31, 2027 (competition requirement), monitor legitimate use, restore
 paused service if needed, and avoid unapproved paid subscriptions.
+
+The readiness improvement uses a limited series of anonymous health GETs
+while a user is actively opening the login screen or submitting a stale form.
+No background keep-alive runs after readiness or failure. If the backend is
+unreachable after 90 seconds, the user can explicitly retry the connection.
+It does not retry authenticated or commerce writes. The controlled public
+idle test is still required; local browser tests simulate startup responses.
 
 ## Known free-tier constraints
 

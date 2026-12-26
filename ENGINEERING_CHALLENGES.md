@@ -36,6 +36,24 @@ claim that every future failure is impossible.
 - Keep the user in control of simulated checkout and keep data and credentials
   private.
 
+## Final public smoke retry
+
+The first expanded smoke on December 26 stopped with an AssertionError
+before printing a passing health result. The owner reran the same command and
+all expanded checks passed (health 1.50 s, 12 MCP tools, mandatory operations,
+replay rejection, cancellation, history/tracking isolation, real Groq chat,
+decline and high-value checkout). The initial cause is unconfirmed, and
+this retry is not a controlled cold-start measurement.
+
+## Login after an idle period
+
+The owner reported two connection errors followed by successful login on the
+third attempt. Render free-service cold start is a plausible explanation,
+not a confirmed diagnosis. The frontend now waits for database-backed health
+readiness, has a 90-second bounded attempt and a manual connection retry.
+All 23 local frontend tests and the mocked Chromium journey passed. Genuine
+public cold-start verification is pending; the backend and database are unchanged.
+
 ## Remaining limitations
 
 85% is the earlier measured V2 result, not a rerun after the final two fixes.
