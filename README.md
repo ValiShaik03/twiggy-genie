@@ -329,3 +329,11 @@ integrated, tested and deployed the project, and reviewed the
 implementation throughout development.
 
 implementation throughout development.
+
+## Environment Templates
+
+- [Backend environment template](backend/.env.example)
+- [Frontend environment template](frontend/.env.example)
+
+Configure private credentials locally. Never commit populated .env files.
+

@@ -357,3 +357,30 @@ order. MCP and service ownership checks remain authoritative.
 Latest owner-run regression: 84/84 backend, 18/18 frontend, production build
 successful at code revision 7cba86f. The 85% evaluation result belongs to the
 earlier V2 revision, not this release. See EVALUATION_REPORT.md.
+
+## Architecture Diagram
+
+```mermaid
+flowchart TD
+    A[React Frontend] -->|HTTPS and JWT| B[FastAPI Backend]
+    B --> C[LangGraph Agent]
+    C --> D[Groq LLM]
+    C --> E[Authenticated MCP Tools]
+    E --> F[Commerce Service]
+    B --> F
+    F --> G[Supabase PostgreSQL]
+
+```
+
+## Design Trade-offs
+
+| Decision | Benefit | Limitation |
+|---|---|---|
+| Groq | Hosted LLM inference | Provider rate limits |
+| LangGraph | Controlled agent workflow | Additional complexity |
+| MCP | Reusable standardized tools | Additional request latency |
+| Server-side validation | Stronger ordering safeguards | More validation logic |
+| Supabase PostgreSQL | Persistent transactional storage | Database dependency |
+| Render free tier | Free deployment | Cold starts |
+| Simulated orders | Reproducible evaluation | No real delivery |
+
