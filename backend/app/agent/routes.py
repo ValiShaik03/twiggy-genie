@@ -5,7 +5,7 @@ from psycopg.types.json import Jsonb
 from fastapi import APIRouter, Depends, HTTPException
 from ..security import bearer, get_current_user
 from .models import ChatRequest, ChatResponse
-from .store import locked_user,reserve,profile_version,finish
+from .store import locked_user,reserve,finish
 from .graph import run_turn
 from .mcp_client import connect_mcp
 from .llm import GroqModel
@@ -29,10 +29,11 @@ async def chat(data:ChatRequest,user=Depends(get_current_user),credentials=Depen
         cid,memory,cached=await reserve(conn,uid,data)
         if cached is not None: return ChatResponse.model_validate(cached)
         try:
-            version=await profile_version(conn,uid)
+            profile=await (await conn.execute("SELECT profile_version,allergens FROM twiggy.users WHERE id=%s",(uid,))).fetchone()
+            version=profile["profile_version"]
             async with asyncio.timeout(100):
                 async with connect_mcp(credentials.credentials) as gateway:
-                    state=await run_turn(data.message,sanitize(data.message,user),memory,version,gateway,GroqModel())
+                    state=await run_turn(data.message,sanitize(data.message,user),memory,version,gateway,GroqModel(),profile_allergens=profile["allergens"])
             pending=state["memory"].get("pending")
             result=ChatResponse(conversation_id=cid,request_id=data.request_id,
                 assistant_message=state["response"],cart=state.get("cart"),order=state.get("order"),

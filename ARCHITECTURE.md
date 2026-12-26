@@ -201,7 +201,7 @@ Groq manual verification separately demonstrated search, cart, budget, checkout,
 idempotent replay, tracking and two-stage high-value confirmation through the
 agent. See README.md and PHASE_4_GUIDE.md for results and limitations.
 The SDK lifespan is single-use, so the shared test HTTP fixture is session-scoped.
-Official intent evaluation and deployment remain pending.
+At this Phase 4 checkpoint, intent evaluation and deployment were pending.
 
 ## Phase 5 — React client
 
@@ -258,5 +258,62 @@ authentication, real search, live cart/quantity and budget rejection, preview
 and refusal, checkout, tracking, cancellation, two-stage high-value approval,
 budget reset and visible isolation after account change. Additional edge-case
 and server ownership checks are covered by automated tests, not claimed as
-individually demonstrated live. Official intent evaluation and deployment
-remain pending (see PHASE_5_GUIDE.md).
+individually demonstrated live. At this Phase 5 checkpoint, intent evaluation and deployment were pending (see PHASE_5_GUIDE.md).
+
+## Phase 6 evaluation and deployment boundary
+
+Browser (React) → authenticated FastAPI REST → LangGraph dialogue policy.
+For discovery, the graph sends sanitized user intent and read-only MCP schemas
+to Groq; only the graph's deterministic gates may perform commerce mutations.
+The graph calls the exact authenticated /mcp HTTP endpoint with the user's JWT.
+The MCP adapter independently verifies identity and delegates to the same
+transactional commerce service used by REST, which alone accesses PostgreSQL.
+The browser never receives database or model credentials. The provider is not
+given the bearer token or raw database records.
+
+An independent local evaluator creates passwordless isolated users via the
+existing public eval-token contract and uses the same chat route as the browser.
+Official expectations and catalogue reference data live only in its separate
+offline grader. Grading reads response evidence and uses a read-only scoped
+database audit to check actual cart, profile and order/confirmation counts.
+The runner never alters the catalogue, never raises a user's budget, and never
+approves an official intent order. Follow-up selections use the first displayed
+choice, not expected outcomes. A separately opt-in deployment smoke creates
+its own evaluation users and exercises explicit simulated approvals.
+
+Resume uses one persisted manifest and unique case records in ignored private
+output; uncertain chat retry reuses the original request body and identifier.
+The runner leaves isolated users in the database for later authorized cleanup;
+it does not delete shared records. Owner-run official evaluation results are documented in EVALUATION_REPORT.md. Deployment uses managed HTTPS and exact origin/host allowlists,
+verified TLS to a session-capable PostgreSQL endpoint, and server-only secrets.
+Production public release still requires verified URLs, credential configuration,
+live regression, quota monitoring and review of the known security limitations.
+
+
+### Post-baseline search-policy refinement
+
+The chat route reads profile version and saved allergen labels from the same
+database row, under the existing per-user chat lock. These labels stay in
+deterministic graph state; they are not passed as new profile data to Groq.
+Only clearly parsed restrictions already present in the authenticated profile
+may proceed; new, ambiguous or unknown restrictions require profile editing.
+Search results are additionally checked against the explicit labels, and
+stale profile-version choices cannot be selected without a new search.
+The commerce service independently rechecks current profile restrictions.
+For a clear requested serving count the per-dish search cap is reduced using
+the remaining cart budget and any explicitly stated total limit; no budget
+is increased. Explicit minute limits are treated as ETA rather than money.
+Generic meal/category and named-portion requests use bounded deterministic
+filter normalization of the read-only model tool call. Vague requests ask
+for clarification. Confirmation and mutation authorization are unchanged.
+
+### V2 bounded search fallback
+
+If a successful Groq response contains no tool calls, the deterministic
+compiler may generate one constrained read-only search through the same MCP
+gateway for a recognized request. Provider errors, malformed or unauthorized
+proposals do not trigger the fallback. Explicit diet filters are rechecked
+against returned dish metadata. Named restaurant-only requests do not
+silently broaden or reuse an unrelated previous selection. If multiple
+portions cannot fit the remaining cap, the agent asks for an alternative
+without changing the cart or budget. No write or approval path was changed.
