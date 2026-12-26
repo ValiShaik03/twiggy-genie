@@ -285,3 +285,47 @@ npm.cmd run build
 - [Deployment and verification](DEPLOYMENT.md)
 - [Engineering challenges and fixes](ENGINEERING_CHALLENGES.md)
 - [Submission and walkthrough](SUBMISSION_GUIDE.md)
+
+## Test Login Instructions
+
+Evaluators can create a fresh test account directly from the live
+application without contacting the developer.
+
+Suggested test profile:
+- Email: A unique test email address
+- Password: Choose a password of at least 10 characters
+- City: Hyderabad
+- Delivery address: Demo Address, Hyderabad
+- Diet: Vegetarian
+- Default budget: INR 500
+- Allergens: peanut
+
+After signing up, evaluators can log out and log back in using
+their chosen credentials.
+
+For automated API and MCP evaluation, POST /api/eval/token creates
+a fresh isolated test user. No shared passwords are required.
+
+All orders are simulated. No real payment or delivery takes place.
+
+## AI Usage Log
+
+AI tool used: ChatGPT.
+
+| Development stage | AI assistance |
+|---|---|
+| Architecture | System design and implementation planning |
+| Backend | FastAPI, PostgreSQL, authentication and commerce code assistance |
+| AI agent | LangGraph orchestration, Groq integration and MCP tool implementation |
+| Frontend | React UI, state management and cold-start handling |
+| Evaluation | Evaluation runner, grading logic and regression test development |
+| Debugging | Error diagnosis, search relevance, order history and tracking fixes |
+| Deployment | Render configuration, database permissions and troubleshooting |
+| Documentation | README, architecture, evaluation reports and submission preparation |
+
+ChatGPT assisted with code generation, modifications, debugging,
+testing guidance and documentation. The developer configured,
+integrated, tested and deployed the project, and reviewed the
+implementation throughout development.
+
+implementation throughout development.
